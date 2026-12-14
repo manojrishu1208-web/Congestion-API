@@ -48,13 +48,14 @@ from datetime import datetime, timezone
 import requests
 
 import db
-from traffic_api import CITIES, fetch_route_traffic, get_api_key
+from traffic_api import assign_colors, fetch_route_traffic, get_api_key, load_cities
 
 
 def run_snapshot(api_key):
     timestamp = datetime.now(timezone.utc).isoformat()
+    cities = load_cities()
     rows = []
-    for city, cfg in CITIES.items():
+    for city, cfg in cities.items():
         for label, origin, dest in cfg["routes"]:
             try:
                 r = fetch_route_traffic(origin, dest, api_key)
@@ -98,7 +99,7 @@ def print_table(rows):
         )
 
     print("\nCity averages:")
-    for city in CITIES:
+    for city in sorted(set(r["city"] for r in rows)):
         city_rows = [r for r in rows if r["city"] == city and r["congestion_ratio"] is not None]
         if not city_rows:
             continue
@@ -109,7 +110,8 @@ def print_table(rows):
 def plot_snapshot(rows):
     import matplotlib.pyplot as plt
 
-    cities = list(CITIES.keys())
+    cities = sorted(set(r["city"] for r in rows))
+    colors = assign_colors(cities)
     averages = []
     for city in cities:
         city_rows = [r for r in rows if r["city"] == city and r["congestion_ratio"] is not None]
@@ -117,7 +119,7 @@ def plot_snapshot(rows):
         averages.append(avg * 100)
 
     fig, ax = plt.subplots(figsize=(6, 4))
-    bars = ax.bar(cities, averages, color=["#257de0", "#f47230"])
+    bars = ax.bar(cities, averages, color=[colors[c] for c in cities])
     ax.set_ylabel("Average congestion (%)")
     ax.set_title("Traffic congestion snapshot")
     ax.set_ylim(0, max(100, max(averages) + 10))
@@ -165,8 +167,9 @@ def run_analyze():
 
     trend = df.groupby(["timestamp", "city"])["congestion_ratio"].mean().unstack()
     if len(trend) > 1:
+        colors = assign_colors(trend.columns)
         fig, ax = plt.subplots(figsize=(8, 4))
-        trend.plot(ax=ax, marker="o", color=["#257de0", "#f47230"])
+        trend.plot(ax=ax, marker="o", color=[colors[c] for c in trend.columns])
         ax.set_ylabel("Avg congestion ratio")
         ax.set_title("Congestion trend over time")
         fig.tight_layout()

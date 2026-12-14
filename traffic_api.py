@@ -1,5 +1,7 @@
 """Shared config and Google Maps Distance Matrix fetch logic."""
 
+import copy
+import json
 import os
 import sys
 
@@ -8,30 +10,47 @@ import requests
 API_KEY_ENV = "GOOGLE_MAPS_API_KEY"
 API_KEY_FILE = "api_key.txt"  # fallback for scheduled tasks that have no env var
 DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
+GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+ROUTES_CONFIG_FILE = "routes_config.json"
 
-# Monitored routes per city: (label, (origin_lat, origin_lon), (dest_lat, dest_lon)).
-# Coordinates are approximate city-road landmarks — adjust to the exact
-# corridors/commutes you care about.
-CITIES = {
+# Seed data the first time routes_config.json doesn't exist yet. After that,
+# the JSON file is the source of truth — edit it directly, or through the
+# dashboard's "Manage monitored routes" section.
+DEFAULT_CITIES = {
     "Surat": {
         "routes": [
-            ("Udhna -> Lal Darwaja", (21.1535, 72.8300), (21.1702, 72.8311)),
-            ("Lal Darwaja -> Varachha Road", (21.1702, 72.8311), (21.2141, 72.8470)),
-            ("Adajan -> Vesu", (21.1855, 72.7731), (21.1385, 72.7709)),
-            ("Vesu -> Lal Darwaja", (21.1385, 72.7709), (21.1702, 72.8311)),
-            ("Varachha Road -> Adajan", (21.2141, 72.8470), (21.1855, 72.7731)),
+            ["Udhna -> Lal Darwaja", [21.1535, 72.8300], [21.1702, 72.8311]],
+            ["Lal Darwaja -> Varachha Road", [21.1702, 72.8311], [21.2141, 72.8470]],
+            ["Adajan -> Vesu", [21.1855, 72.7731], [21.1385, 72.7709]],
+            ["Vesu -> Lal Darwaja", [21.1385, 72.7709], [21.1702, 72.8311]],
+            ["Varachha Road -> Adajan", [21.2141, 72.8470], [21.1855, 72.7731]],
         ],
     },
     "Rajkot": {
         "routes": [
-            ("Gondal Road -> Race Course", (22.2693, 70.7893), (22.3011, 70.7766)),
-            ("Race Course -> University Road", (22.3011, 70.7766), (22.3160, 70.7840)),
-            ("Kalawad Road -> 150 Feet Ring Road", (22.2975, 70.7793), (22.2869, 70.7931)),
-            ("University Road -> 150 Feet Ring Road", (22.3160, 70.7840), (22.2869, 70.7931)),
-            ("Gondal Road -> Kalawad Road", (22.2693, 70.7893), (22.2975, 70.7793)),
+            ["Gondal Road -> Race Course", [22.2693, 70.7893], [22.3011, 70.7766]],
+            ["Race Course -> University Road", [22.3011, 70.7766], [22.3160, 70.7840]],
+            ["Kalawad Road -> 150 Feet Ring Road", [22.2975, 70.7793], [22.2869, 70.7931]],
+            ["University Road -> 150 Feet Ring Road", [22.3160, 70.7840], [22.2869, 70.7931]],
+            ["Gondal Road -> Kalawad Road", [22.2693, 70.7893], [22.2975, 70.7793]],
         ],
     },
 }
+
+
+def load_cities(path=ROUTES_CONFIG_FILE):
+    """Load the monitored city/route config, seeding the file with defaults the first time."""
+    if os.path.isfile(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    seed = copy.deepcopy(DEFAULT_CITIES)
+    save_cities(seed, path)
+    return seed
+
+
+def save_cities(cities, path=ROUTES_CONFIG_FILE):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cities, f, indent=2)
 
 
 def get_api_key():
@@ -49,6 +68,33 @@ def get_api_key():
         f"or save it once (needed for the scheduled task) by creating a file named "
         f"'{API_KEY_FILE}' in this folder containing just the key."
     )
+
+
+# Fixed categorical order (never cycled) — reused by the CLI charts and the dashboard.
+CATEGORICAL_PALETTE = [
+    "#257de0", "#f47230", "#00b894", "#f2a600",
+    "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
+]
+
+
+def assign_colors(names):
+    """Map each name to a stable color from the fixed categorical order."""
+    return {name: CATEGORICAL_PALETTE[i % len(CATEGORICAL_PALETTE)] for i, name in enumerate(sorted(names))}
+
+
+def geocode(address, api_key):
+    """Resolve a place name/address to (lat, lon) via Google's Geocoding API."""
+    resp = requests.get(
+        GEOCODE_URL,
+        params={"address": address, "key": api_key},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    if payload.get("status") != "OK" or not payload.get("results"):
+        raise RuntimeError(f"Could not find '{address}' ({payload.get('status')})")
+    location = payload["results"][0]["geometry"]["location"]
+    return location["lat"], location["lng"]
 
 
 def fetch_route_traffic(origin, dest, api_key):

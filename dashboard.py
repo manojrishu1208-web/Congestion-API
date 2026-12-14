@@ -5,8 +5,9 @@ Run with:
     streamlit run dashboard.py
 
 Opens in your browser automatically. Reads traffic_data.db, which the
-collector (traffic_congestion.py / the scheduled task) fills in over time —
-no API key needed here, this only reads data that's already been collected.
+collector (traffic_congestion.py / the scheduled task) fills in over time.
+The "Manage monitored routes" section needs an API key (for geocoding
+addresses) — it reads the same key as the collector.
 """
 
 import pandas as pd
@@ -15,8 +16,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import db
+import traffic_api
 
-CITY_COLORS = {"Surat": "#257de0", "Rajkot": "#f47230"}
 WEEKDAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 st.set_page_config(page_title="Traffic Congestion Dashboard", layout="wide")
@@ -39,141 +40,230 @@ def congestion_status(pct):
 
 df = load_data()
 
-st.title("Traffic Congestion Dashboard — Surat vs Rajkot")
+st.title("Traffic congestion dashboard — Surat vs Rajkot")
 
 if df.empty:
     st.warning(
         "No data yet. Run `python traffic_congestion.py snapshot` at least once, "
         "or set up the scheduled task, then reload this page."
     )
-    st.stop()
+else:
+    df["congestion_pct"] = df["congestion_ratio"] * 100
+    df["date"] = df["timestamp"].dt.date
+    df["hour"] = df["timestamp"].dt.hour
+    df["weekday"] = df["timestamp"].dt.day_name()
+    city_colors = traffic_api.assign_colors(df["city"].unique())
 
-df["congestion_pct"] = df["congestion_ratio"] * 100
-df["date"] = df["timestamp"].dt.date
-df["hour"] = df["timestamp"].dt.hour
-df["weekday"] = df["timestamp"].dt.day_name()
+    # --- Top status cards: current reading per city, independent of filters ---
+    latest_ts = df["timestamp"].max()
+    latest = df[df["timestamp"] == latest_ts]
+    days_collected = (df["date"].max() - df["date"].min()).days + 1
+    all_cities = sorted(city_colors)
 
-# --- Top status cards: current reading per city, independent of filters ---
-latest_ts = df["timestamp"].max()
-latest = df[df["timestamp"] == latest_ts]
-days_collected = (df["date"].max() - df["date"].min()).days + 1
+    card_cols = st.columns(len(all_cities) + 2)
+    card_cols[0].metric("Days of data collected", f"{days_collected} / 100")
+    card_cols[1].metric("Total readings", f"{len(df):,}")
+    for i, city in enumerate(all_cities):
+        city_latest = latest.loc[latest["city"] == city, "congestion_pct"]
+        col = card_cols[i + 2]
+        if city_latest.empty:
+            col.metric(city, "no data")
+            continue
+        pct = city_latest.mean()
+        icon, label = congestion_status(pct)
+        col.markdown(f"**{city}**")
+        col.markdown(f"## {icon} {pct:.0f}%")
+        col.caption(f"{label} traffic — as of {latest_ts.strftime('%d %b, %H:%M')} IST")
 
-card_cols = st.columns(len(CITY_COLORS) + 2)
-card_cols[0].metric("Days of data collected", f"{days_collected} / 100")
-card_cols[1].metric("Total readings", f"{len(df):,}")
-for i, city in enumerate(sorted(CITY_COLORS)):
-    city_latest = latest.loc[latest["city"] == city, "congestion_pct"]
-    col = card_cols[i + 2]
-    if city_latest.empty:
-        col.metric(city, "no data")
-        continue
-    pct = city_latest.mean()
-    icon, label = congestion_status(pct)
-    col.markdown(f"**{city}**")
-    col.markdown(f"## {icon} {pct:.0f}%")
-    col.caption(f"{label} traffic — as of {latest_ts.strftime('%d %b, %H:%M')} IST")
+    st.divider()
+
+    # --- Filters ---
+    f1, f2, f3 = st.columns([1, 1.4, 1.6])
+    with f1:
+        cities = st.multiselect("City", all_cities, default=all_cities)
+    with f2:
+        available_routes = sorted(df[df["city"].isin(cities)]["route"].unique()) if cities else []
+        routes = st.multiselect("Route (optional)", available_routes, default=[])
+    with f3:
+        min_date, max_date = df["date"].min(), df["date"].max()
+        date_range = st.date_input("Date range", (min_date, max_date), min_value=min_date, max_value=max_date)
+
+    filtered = df[df["city"].isin(cities)] if cities else df.iloc[0:0]
+    if routes:
+        filtered = filtered[filtered["route"].isin(routes)]
+    if isinstance(date_range, tuple) and len(date_range) == 2:
+        start, end = date_range
+        filtered = filtered[(filtered["date"] >= start) & (filtered["date"] <= end)]
+
+    if filtered.empty:
+        st.info("No data for the selected filters.")
+    else:
+        # --- Chart 1: congestion trend over time ---
+        st.subheader("Congestion trend over time")
+        trend = (
+            filtered.groupby([pd.Grouper(key="timestamp", freq="D"), "city"])["congestion_pct"]
+            .mean()
+            .reset_index()
+        )
+        fig1 = go.Figure()
+        for city in sorted(trend["city"].unique()):
+            sub = trend[trend["city"] == city]
+            fig1.add_trace(
+                go.Scatter(
+                    x=sub["timestamp"],
+                    y=sub["congestion_pct"],
+                    mode="lines+markers",
+                    name=city,
+                    line=dict(color=city_colors.get(city, "#666666"), width=2),
+                    marker=dict(size=6),
+                )
+            )
+        fig1.update_layout(
+            template="simple_white",
+            yaxis_title="Avg congestion (%)",
+            legend_title=None,
+            margin=dict(t=10, r=10),
+            hovermode="x unified",
+        )
+        st.plotly_chart(fig1, width="stretch")
+
+        # --- Chart 2: average congestion by route ---
+        st.subheader("Average congestion by route")
+        by_route = filtered.groupby(["city", "route"])["congestion_pct"].mean().reset_index()
+        fig2 = px.bar(
+            by_route.sort_values("congestion_pct"),
+            x="congestion_pct",
+            y="route",
+            color="city",
+            barmode="group",
+            orientation="h",
+            color_discrete_map=city_colors,
+        )
+        fig2.update_layout(
+            template="simple_white",
+            xaxis_title="Avg congestion (%)",
+            yaxis_title=None,
+            legend_title=None,
+            margin=dict(t=10, r=10),
+        )
+        st.plotly_chart(fig2, width="stretch")
+
+        # --- Chart 3: congestion heatmap by hour and day of week ---
+        st.subheader("Congestion by hour and day of week")
+        heat_city = st.selectbox("City", sorted(filtered["city"].unique()))
+        heat_df = filtered[filtered["city"] == heat_city]
+        pivot = heat_df.pivot_table(index="weekday", columns="hour", values="congestion_pct", aggfunc="mean")
+        pivot = pivot.reindex([d for d in WEEKDAY_ORDER if d in pivot.index])
+        fig3 = go.Figure(
+            data=go.Heatmap(
+                z=pivot.values,
+                x=pivot.columns,
+                y=pivot.index,
+                colorscale="Blues",
+                colorbar=dict(title="%"),
+            )
+        )
+        fig3.update_layout(template="simple_white", margin=dict(t=10, r=10), xaxis_title="Hour of day")
+        st.plotly_chart(fig3, width="stretch")
+
+        # --- Raw data + export ---
+        st.subheader("Raw data")
+        st.dataframe(
+            filtered.sort_values("timestamp", ascending=False).drop(columns=["date", "hour", "weekday"]),
+            width="stretch",
+            height=300,
+            alt="Filtered traffic readings, most recent first",
+        )
+        st.download_button(
+            "Download filtered data as CSV",
+            filtered.to_csv(index=False),
+            file_name="traffic_data_export.csv",
+            icon=":material/download:",
+        )
 
 st.divider()
 
-# --- Filters ---
-f1, f2, f3 = st.columns([1, 1.4, 1.6])
-with f1:
-    cities = st.multiselect("City", sorted(df["city"].unique()), default=sorted(df["city"].unique()))
-with f2:
-    available_routes = sorted(df[df["city"].isin(cities)]["route"].unique()) if cities else []
-    routes = st.multiselect("Route (optional)", available_routes, default=[])
-with f3:
-    min_date, max_date = df["date"].min(), df["date"].max()
-    date_range = st.date_input("Date range", (min_date, max_date), min_value=min_date, max_value=max_date)
-
-filtered = df[df["city"].isin(cities)] if cities else df.iloc[0:0]
-if routes:
-    filtered = filtered[filtered["route"].isin(routes)]
-if isinstance(date_range, tuple) and len(date_range) == 2:
-    start, end = date_range
-    filtered = filtered[(filtered["date"] >= start) & (filtered["date"] <= end)]
-
-if filtered.empty:
-    st.info("No data for the selected filters.")
-    st.stop()
-
-# --- Chart 1: congestion trend over time ---
-st.subheader("Congestion trend over time")
-trend = (
-    filtered.groupby([pd.Grouper(key="timestamp", freq="D"), "city"])["congestion_pct"]
-    .mean()
-    .reset_index()
+# --- Manage monitored routes ---
+st.subheader("Manage monitored routes")
+st.caption(
+    "Add or remove the road segments the collector checks. Save here, then push "
+    "to GitHub so the scheduled collector picks up the change too."
 )
-fig1 = go.Figure()
-for city in sorted(trend["city"].unique()):
-    sub = trend[trend["city"] == city]
-    fig1.add_trace(
-        go.Scatter(
-            x=sub["timestamp"],
-            y=sub["congestion_pct"],
-            mode="lines+markers",
-            name=city,
-            line=dict(color=CITY_COLORS.get(city, "#666666"), width=2),
-            marker=dict(size=6),
+
+cities_config = traffic_api.load_cities()
+
+with st.expander("Add a route by address", icon=":material/add_location:"):
+    with st.form("add_route_form", border=False):
+        new_city = st.text_input("City")
+        new_route = st.text_input("Route label", placeholder="e.g. Ring Road -> Station")
+        origin_address = st.text_input("Origin address")
+        dest_address = st.text_input("Destination address")
+        submitted = st.form_submit_button("Look up & add", icon=":material/search:")
+
+    if submitted:
+        if not (new_city and new_route and origin_address and dest_address):
+            st.error("Fill in all four fields.")
+        else:
+            try:
+                api_key = traffic_api.get_api_key()
+                origin_latlon = traffic_api.geocode(origin_address, api_key)
+                dest_latlon = traffic_api.geocode(dest_address, api_key)
+            except (RuntimeError, SystemExit) as e:
+                st.error(f"Could not look up one of the addresses: {e}")
+            else:
+                cities_config.setdefault(new_city, {"routes": []})
+                cities_config[new_city]["routes"].append(
+                    [new_route, list(origin_latlon), list(dest_latlon)]
+                )
+                traffic_api.save_cities(cities_config)
+                st.success(f"Added '{new_route}' in {new_city}.")
+                st.rerun()
+
+st.caption("Or edit coordinates directly (add/remove rows with the table's own controls):")
+
+records = [
+    {
+        "city": city,
+        "route": label,
+        "origin_lat": origin[0],
+        "origin_lon": origin[1],
+        "dest_lat": dest[0],
+        "dest_lon": dest[1],
+    }
+    for city, cfg in cities_config.items()
+    for label, origin, dest in cfg["routes"]
+]
+routes_df = pd.DataFrame(
+    records,
+    columns=["city", "route", "origin_lat", "origin_lon", "dest_lat", "dest_lon"],
+)
+
+edited = st.data_editor(
+    routes_df,
+    key="routes_editor",
+    num_rows="dynamic",
+    hide_index=True,
+    column_config={
+        "city": st.column_config.TextColumn("City"),
+        "route": st.column_config.TextColumn("Route"),
+        "origin_lat": st.column_config.NumberColumn("Origin lat", format="%.4f"),
+        "origin_lon": st.column_config.NumberColumn("Origin lon", format="%.4f"),
+        "dest_lat": st.column_config.NumberColumn("Dest lat", format="%.4f"),
+        "dest_lon": st.column_config.NumberColumn("Dest lon", format="%.4f"),
+    },
+    alt="Editable table of monitored city routes and their coordinates",
+)
+
+if st.button("Save changes", icon=":material/save:", type="primary"):
+    new_cities = {}
+    for _, row in edited.iterrows():
+        if not row["city"] or not row["route"]:
+            continue
+        new_cities.setdefault(row["city"], {"routes": []})
+        new_cities[row["city"]]["routes"].append(
+            [row["route"], [row["origin_lat"], row["origin_lon"]], [row["dest_lat"], row["dest_lon"]]]
         )
-    )
-fig1.update_layout(
-    template="simple_white",
-    yaxis_title="Avg congestion (%)",
-    legend_title=None,
-    margin=dict(t=10, r=10),
-    hovermode="x unified",
-)
-st.plotly_chart(fig1, use_container_width=True)
-
-# --- Chart 2: average congestion by route ---
-st.subheader("Average congestion by route")
-by_route = filtered.groupby(["city", "route"])["congestion_pct"].mean().reset_index()
-fig2 = px.bar(
-    by_route.sort_values("congestion_pct"),
-    x="congestion_pct",
-    y="route",
-    color="city",
-    barmode="group",
-    orientation="h",
-    color_discrete_map=CITY_COLORS,
-)
-fig2.update_layout(
-    template="simple_white",
-    xaxis_title="Avg congestion (%)",
-    yaxis_title=None,
-    legend_title=None,
-    margin=dict(t=10, r=10),
-)
-st.plotly_chart(fig2, use_container_width=True)
-
-# --- Chart 3: congestion heatmap by hour and day of week ---
-st.subheader("Congestion by hour and day of week")
-heat_city = st.selectbox("City", sorted(filtered["city"].unique()))
-heat_df = filtered[filtered["city"] == heat_city]
-pivot = heat_df.pivot_table(index="weekday", columns="hour", values="congestion_pct", aggfunc="mean")
-pivot = pivot.reindex([d for d in WEEKDAY_ORDER if d in pivot.index])
-fig3 = go.Figure(
-    data=go.Heatmap(
-        z=pivot.values,
-        x=pivot.columns,
-        y=pivot.index,
-        colorscale="Blues",
-        colorbar=dict(title="%"),
-    )
-)
-fig3.update_layout(template="simple_white", margin=dict(t=10, r=10), xaxis_title="Hour of day")
-st.plotly_chart(fig3, use_container_width=True)
-
-# --- Raw data + export ---
-st.subheader("Raw data")
-st.dataframe(
-    filtered.sort_values("timestamp", ascending=False).drop(columns=["date", "hour", "weekday"]),
-    use_container_width=True,
-    height=300,
-)
-st.download_button(
-    "Download filtered data as CSV",
-    filtered.to_csv(index=False),
-    file_name="traffic_data_export.csv",
-)
+    traffic_api.save_cities(new_cities)
+    st.cache_data.clear()
+    st.success("Saved to routes_config.json.")
+    st.rerun()
