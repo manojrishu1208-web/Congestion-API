@@ -125,7 +125,7 @@ else:
             margin=dict(t=10, r=10),
             hovermode="x unified",
         )
-        st.plotly_chart(fig1, width="stretch")
+        st.plotly_chart(fig1, width="stretch", alt="Average daily congestion over time, by city")
 
         # --- Chart 2: average congestion by route ---
         st.subheader("Average congestion by route")
@@ -146,7 +146,7 @@ else:
             legend_title=None,
             margin=dict(t=10, r=10),
         )
-        st.plotly_chart(fig2, width="stretch")
+        st.plotly_chart(fig2, width="stretch", alt="Average congestion by route, grouped by city")
 
         # --- Chart 3: congestion heatmap by hour and day of week ---
         st.subheader("Congestion by hour and day of week")
@@ -164,7 +164,45 @@ else:
             )
         )
         fig3.update_layout(template="simple_white", margin=dict(t=10, r=10), xaxis_title="Hour of day")
-        st.plotly_chart(fig3, width="stretch")
+        st.plotly_chart(fig3, width="stretch", alt=f"Congestion heatmap by hour and weekday for {heat_city}")
+
+        # --- Chart 4: hourly profile for one route/junction ---
+        st.subheader("When is a specific junction congested?")
+        hc1, hc2 = st.columns(2)
+        with hc1:
+            profile_city = st.selectbox("City", sorted(filtered["city"].unique()), key="profile_city")
+        with hc2:
+            profile_routes = sorted(filtered.loc[filtered["city"] == profile_city, "route"].unique())
+            profile_route = st.selectbox("Route", profile_routes, key="profile_route")
+
+        route_df = filtered[(filtered["city"] == profile_city) & (filtered["route"] == profile_route)]
+        hourly = route_df.groupby("hour")["congestion_pct"].mean().reindex(range(24))
+
+        fig4 = go.Figure(go.Bar(x=hourly.index, y=hourly.values, marker_color="#257de0"))
+        fig4.update_layout(
+            template="simple_white",
+            xaxis_title="Hour of day",
+            yaxis_title="Avg congestion (%)",
+            margin=dict(t=10, r=10),
+            xaxis=dict(dtick=1),
+        )
+        st.plotly_chart(
+            fig4, width="stretch",
+            alt=f"Average congestion by hour of day for {profile_route} in {profile_city}",
+        )
+
+        hourly_known = hourly.dropna()
+        if hourly_known.empty:
+            st.info("Not enough data yet for this route to show an hourly pattern.")
+        else:
+            free_hours = sorted(h for h, v in hourly_known.items() if v < 20)
+            congested_hours = sorted(h for h, v in hourly_known.items() if v >= 40)
+
+            def format_hours(hours):
+                return ", ".join(f"{h:02d}:00" for h in hours) if hours else "none observed so far"
+
+            st.markdown(f"🟢 **Free-flowing hours** (under 20% congestion): {format_hours(free_hours)}")
+            st.markdown(f"🔴 **Congested hours** (40%+ congestion): {format_hours(congested_hours)}")
 
         # --- Raw data + export ---
         st.subheader("Raw data")

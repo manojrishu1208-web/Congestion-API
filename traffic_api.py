@@ -10,7 +10,7 @@ import requests
 API_KEY_ENV = "GOOGLE_MAPS_API_KEY"
 API_KEY_FILE = "api_key.txt"  # fallback for scheduled tasks that have no env var
 DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
-PLACES_TEXT_SEARCH_URL = "https://maps.googleapis.com/maps/api/place/textsearch/json"
+PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 ROUTES_CONFIG_FILE = "routes_config.json"
 
 # Seed data the first time routes_config.json doesn't exist yet. After that,
@@ -83,30 +83,32 @@ def assign_colors(names):
 
 
 def search_places(query, api_key, max_results=5):
-    """Search for places matching a free-text query; returns a list of candidates
-    (name, address, lat, lng) for the user to pick from, instead of guessing one."""
-    resp = requests.get(
+    """Search for places matching a free-text query (Places API, New); returns a
+    list of candidates (name, address, lat, lng) for the user to pick from,
+    instead of guessing one."""
+    resp = requests.post(
         PLACES_TEXT_SEARCH_URL,
-        params={"query": query, "key": api_key},
+        json={"textQuery": query, "maxResultCount": max_results},
+        headers={
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.location",
+        },
         timeout=10,
     )
-    resp.raise_for_status()
-    payload = resp.json()
-    status = payload.get("status")
-    if status not in ("OK", "ZERO_RESULTS"):
-        raise RuntimeError(f"Place search failed ({status}): {payload.get('error_message', '')}")
-    results = []
-    for place in payload.get("results", [])[:max_results]:
-        location = place["geometry"]["location"]
-        results.append(
-            {
-                "name": place.get("name", ""),
-                "address": place.get("formatted_address", ""),
-                "lat": location["lat"],
-                "lng": location["lng"],
-            }
-        )
-    return results
+    if not resp.ok:
+        detail = resp.json().get("error", {}).get("message", resp.text)
+        raise RuntimeError(f"Place search failed ({resp.status_code}): {detail}")
+    places = resp.json().get("places", [])
+    return [
+        {
+            "name": place.get("displayName", {}).get("text", ""),
+            "address": place.get("formattedAddress", ""),
+            "lat": place["location"]["latitude"],
+            "lng": place["location"]["longitude"],
+        }
+        for place in places
+    ]
 
 
 def fetch_route_traffic(origin, dest, api_key):
