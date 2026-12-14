@@ -1,10 +1,12 @@
 """SQLite storage for traffic congestion readings."""
 
 import sqlite3
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 DB_FILE = "traffic_data.db"
+IST = ZoneInfo("Asia/Kolkata")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS readings (
@@ -40,7 +42,10 @@ def insert_readings(conn, rows):
 
 
 def load_dataframe(db_path=DB_FILE):
+    """Load all readings, with timestamps converted from stored UTC to IST for display/analysis."""
     conn = get_connection(db_path)
     df = pd.read_sql_query("SELECT * FROM readings ORDER BY timestamp", conn, parse_dates=["timestamp"])
     conn.close()
+    if not df.empty:
+        df["timestamp"] = df["timestamp"].dt.tz_convert(IST)
     return df

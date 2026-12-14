@@ -71,7 +71,7 @@ for i, city in enumerate(sorted(CITY_COLORS)):
     icon, label = congestion_status(pct)
     col.markdown(f"**{city}**")
     col.markdown(f"## {icon} {pct:.0f}%")
-    col.caption(f"{label} traffic — as of {latest_ts.strftime('%d %b, %H:%M UTC')}")
+    col.caption(f"{label} traffic — as of {latest_ts.strftime('%d %b, %H:%M')} IST")
 
 st.divider()
 
