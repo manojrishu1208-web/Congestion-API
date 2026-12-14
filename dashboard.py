@@ -192,32 +192,61 @@ st.caption(
 
 cities_config = traffic_api.load_cities()
 
-with st.expander("Add a route by address", icon=":material/add_location:"):
-    with st.form("add_route_form", border=False):
-        new_city = st.text_input("City")
-        new_route = st.text_input("Route label", placeholder="e.g. Ring Road -> Station")
-        origin_address = st.text_input("Origin address")
-        dest_address = st.text_input("Destination address")
-        submitted = st.form_submit_button("Look up & add", icon=":material/search:")
+with st.expander("Add a route by place name", icon=":material/add_location:"):
+    with st.form("search_route_form", border=False):
+        new_city = st.text_input("City", key="new_route_city")
+        new_route = st.text_input("Route label", placeholder="e.g. Ring Road -> Station", key="new_route_label")
+        origin_query = st.text_input("Origin — place name", key="new_route_origin_query")
+        dest_query = st.text_input("Destination — place name", key="new_route_dest_query")
+        search_submitted = st.form_submit_button("Search", icon=":material/search:")
 
-    if submitted:
-        if not (new_city and new_route and origin_address and dest_address):
+    if search_submitted:
+        if not (new_city and new_route and origin_query and dest_query):
             st.error("Fill in all four fields.")
+            st.session_state.pop("route_candidates", None)
         else:
             try:
                 api_key = traffic_api.get_api_key()
-                origin_latlon = traffic_api.geocode(origin_address, api_key)
-                dest_latlon = traffic_api.geocode(dest_address, api_key)
+                origin_results = traffic_api.search_places(f"{origin_query}, {new_city}", api_key)
+                dest_results = traffic_api.search_places(f"{dest_query}, {new_city}", api_key)
             except (RuntimeError, SystemExit) as e:
-                st.error(f"Could not look up one of the addresses: {e}")
+                st.error(f"Search failed: {e}")
+                st.session_state.pop("route_candidates", None)
             else:
-                cities_config.setdefault(new_city, {"routes": []})
-                cities_config[new_city]["routes"].append(
-                    [new_route, list(origin_latlon), list(dest_latlon)]
-                )
-                traffic_api.save_cities(cities_config)
-                st.success(f"Added '{new_route}' in {new_city}.")
-                st.rerun()
+                if not origin_results or not dest_results:
+                    st.error("No matching places found for one of them — try a more specific name.")
+                    st.session_state.pop("route_candidates", None)
+                else:
+                    st.session_state["route_candidates"] = {
+                        "city": new_city,
+                        "route": new_route,
+                        "origin_results": origin_results,
+                        "dest_results": dest_results,
+                    }
+
+    candidates = st.session_state.get("route_candidates")
+    if candidates:
+        st.caption(f"Pick the correct match for **{candidates['route']}** in {candidates['city']}:")
+        origin_options = [f"{r['name']} — {r['address']}" for r in candidates["origin_results"]]
+        dest_options = [f"{r['name']} — {r['address']}" for r in candidates["dest_results"]]
+        origin_choice = st.selectbox("Origin match", origin_options, key="origin_choice")
+        dest_choice = st.selectbox("Destination match", dest_options, key="dest_choice")
+        if st.button("Add this route", icon=":material/add:", type="primary"):
+            origin_pick = candidates["origin_results"][origin_options.index(origin_choice)]
+            dest_pick = candidates["dest_results"][dest_options.index(dest_choice)]
+            cities_config.setdefault(candidates["city"], {"routes": []})
+            cities_config[candidates["city"]]["routes"].append(
+                [candidates["route"], [origin_pick["lat"], origin_pick["lng"]], [dest_pick["lat"], dest_pick["lng"]]]
+            )
+            traffic_api.save_cities(cities_config)
+            st.session_state.pop("route_candidates", None)
+            st.success(f"Added '{candidates['route']}' in {candidates['city']}.")
+            st.rerun()
+
+    st.caption(
+        "Can't find a place? Open it on [Google Maps](https://maps.google.com), right-click the exact spot, "
+        "click the lat/lon shown at the top of the menu to copy it, then paste the numbers into the table below."
+    )
 
 st.caption("Or edit coordinates directly (add/remove rows with the table's own controls):")
 

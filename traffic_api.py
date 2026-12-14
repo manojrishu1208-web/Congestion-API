@@ -10,7 +10,7 @@ import requests
 API_KEY_ENV = "GOOGLE_MAPS_API_KEY"
 API_KEY_FILE = "api_key.txt"  # fallback for scheduled tasks that have no env var
 DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
-GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+PLACES_TEXT_SEARCH_URL = "https://maps.googleapis.com/maps/api/place/textsearch/json"
 ROUTES_CONFIG_FILE = "routes_config.json"
 
 # Seed data the first time routes_config.json doesn't exist yet. After that,
@@ -82,19 +82,31 @@ def assign_colors(names):
     return {name: CATEGORICAL_PALETTE[i % len(CATEGORICAL_PALETTE)] for i, name in enumerate(sorted(names))}
 
 
-def geocode(address, api_key):
-    """Resolve a place name/address to (lat, lon) via Google's Geocoding API."""
+def search_places(query, api_key, max_results=5):
+    """Search for places matching a free-text query; returns a list of candidates
+    (name, address, lat, lng) for the user to pick from, instead of guessing one."""
     resp = requests.get(
-        GEOCODE_URL,
-        params={"address": address, "key": api_key},
+        PLACES_TEXT_SEARCH_URL,
+        params={"query": query, "key": api_key},
         timeout=10,
     )
     resp.raise_for_status()
     payload = resp.json()
-    if payload.get("status") != "OK" or not payload.get("results"):
-        raise RuntimeError(f"Could not find '{address}' ({payload.get('status')})")
-    location = payload["results"][0]["geometry"]["location"]
-    return location["lat"], location["lng"]
+    status = payload.get("status")
+    if status not in ("OK", "ZERO_RESULTS"):
+        raise RuntimeError(f"Place search failed ({status}): {payload.get('error_message', '')}")
+    results = []
+    for place in payload.get("results", [])[:max_results]:
+        location = place["geometry"]["location"]
+        results.append(
+            {
+                "name": place.get("name", ""),
+                "address": place.get("formatted_address", ""),
+                "lat": location["lat"],
+                "lng": location["lng"],
+            }
+        )
+    return results
 
 
 def fetch_route_traffic(origin, dest, api_key):
