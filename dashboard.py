@@ -20,7 +20,10 @@ import traffic_api
 
 WEEKDAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
-st.set_page_config(page_title="Traffic Congestion Dashboard", layout="wide")
+st.set_page_config(page_title="Traffic congestion dashboard", page_icon=":material/traffic:", layout="wide")
+
+STATUS_BADGE_COLOR = {"Light": "green", "Moderate": "yellow", "Heavy": "orange", "Severe": "red"}
+STATUS_ICON = {"Light": ":material/trending_down:", "Moderate": ":material/remove:", "Heavy": ":material/trending_up:", "Severe": ":material/priority_high:"}
 
 
 @st.cache_data(ttl=60)
@@ -40,7 +43,7 @@ def congestion_status(pct):
 
 df = load_data()
 
-st.title("Traffic congestion dashboard — Surat vs Rajkot")
+st.title("Traffic congestion dashboard — Surat vs Rajkot", icon=":material/traffic:")
 
 if df.empty:
     st.warning(
@@ -61,8 +64,8 @@ else:
     all_cities = sorted(city_colors)
 
     card_cols = st.columns(len(all_cities) + 2)
-    card_cols[0].metric("Days of data collected", f"{days_collected} / 100")
-    card_cols[1].metric("Total readings", f"{len(df):,}")
+    card_cols[0].metric("Days of data collected", f"{days_collected} / 100", border=True)
+    card_cols[1].metric("Total readings", f"{len(df):,}", border=True)
     for i, city in enumerate(all_cities):
         city_latest = latest.loc[latest["city"] == city, "congestion_pct"]
         col = card_cols[i + 2]
@@ -70,15 +73,13 @@ else:
             col.metric(city, "no data")
             continue
         pct = city_latest.mean()
-        icon, label = congestion_status(pct)
-        col.markdown(f"**{city}**")
-        col.markdown(f"## {icon} {pct:.0f}%")
-        col.caption(f"{label} traffic — as of {latest_ts.strftime('%d %b, %H:%M')} IST")
-
-    st.divider()
+        _, label = congestion_status(pct)
+        col.metric(city, f"{pct:.0f}%", border=True)
+        col.badge(f"{label} traffic", icon=STATUS_ICON[label], color=STATUS_BADGE_COLOR[label])
+        col.caption(f"as of {latest_ts.strftime('%d %b, %H:%M')} IST")
 
     # --- Junction status overview: every monitored route, one row each ---
-    st.subheader("Junction status overview")
+    st.subheader("Junction status overview", icon=":material/signpost:")
     st.caption(
         "Current congestion status for every monitored junction — for reporting and quick review. "
         "To add a new junction, see \"Manage monitored routes\" further down this page."
@@ -111,8 +112,6 @@ else:
         icon=":material/download:",
     )
 
-    st.divider()
-
     # --- Filters ---
     f1, f2, f3 = st.columns([1, 1.4, 1.6])
     with f1:
@@ -135,7 +134,7 @@ else:
         st.info("No data for the selected filters.")
     else:
         # --- Chart 1: congestion trend over time ---
-        st.subheader("Congestion trend over time")
+        st.subheader("Congestion trend over time", icon=":material/show_chart:")
         trend = (
             filtered.groupby([pd.Grouper(key="timestamp", freq="D"), "city"])["congestion_pct"]
             .mean()
@@ -164,7 +163,7 @@ else:
         st.plotly_chart(fig1, width="stretch", alt="Average daily congestion over time, by city")
 
         # --- Chart 2: average congestion by route ---
-        st.subheader("Average congestion by route")
+        st.subheader("Average congestion by route", icon=":material/bar_chart:")
         by_route = filtered.groupby(["city", "route"])["congestion_pct"].mean().reset_index()
         fig2 = px.bar(
             by_route.sort_values("congestion_pct"),
@@ -185,7 +184,7 @@ else:
         st.plotly_chart(fig2, width="stretch", alt="Average congestion by route, grouped by city")
 
         # --- Chart 3: congestion heatmap by hour and day of week ---
-        st.subheader("Congestion by hour and day of week")
+        st.subheader("Congestion by hour and day of week", icon=":material/calendar_view_week:")
         heat_city = st.selectbox("City", sorted(filtered["city"].unique()))
         heat_df = filtered[filtered["city"] == heat_city]
         pivot = heat_df.pivot_table(index="weekday", columns="hour", values="congestion_pct", aggfunc="mean")
@@ -203,7 +202,7 @@ else:
         st.plotly_chart(fig3, width="stretch", alt=f"Congestion heatmap by hour and weekday for {heat_city}")
 
         # --- Chart 4: hourly profile for one route/junction ---
-        st.subheader("When is a specific junction congested?")
+        st.subheader("When is a specific junction congested?", icon=":material/schedule:")
         hc1, hc2 = st.columns(2)
         with hc1:
             profile_city = st.selectbox("City", sorted(filtered["city"].unique()), key="profile_city")
@@ -237,11 +236,11 @@ else:
             def format_hours(hours):
                 return ", ".join(f"{h:02d}:00" for h in hours) if hours else "none observed so far"
 
-            st.markdown(f"🟢 **Free-flowing hours** (under 20% congestion): {format_hours(free_hours)}")
-            st.markdown(f"🔴 **Congested hours** (40%+ congestion): {format_hours(congested_hours)}")
+            st.markdown(f":green-badge[Free-flowing] under 20% congestion — {format_hours(free_hours)}")
+            st.markdown(f":red-badge[Congested] 40%+ congestion — {format_hours(congested_hours)}")
 
         # --- Raw data + export ---
-        st.subheader("Raw data")
+        st.subheader("Raw data", icon=":material/table_chart:")
         st.dataframe(
             filtered.sort_values("timestamp", ascending=False).drop(columns=["date", "hour", "weekday"]),
             width="stretch",
@@ -255,10 +254,8 @@ else:
             icon=":material/download:",
         )
 
-st.divider()
-
 # --- Manage monitored routes ---
-st.subheader("Manage monitored routes")
+st.subheader("Manage monitored routes", icon=":material/edit_road:")
 st.caption(
     "Add or remove the road segments the collector checks. Save here, then push "
     "to GitHub so the scheduled collector picks up the change too."
