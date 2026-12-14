@@ -77,6 +77,42 @@ else:
 
     st.divider()
 
+    # --- Junction status overview: every monitored route, one row each ---
+    st.subheader("Junction status overview")
+    st.caption(
+        "Current congestion status for every monitored junction — for reporting and quick review. "
+        "To add a new junction, see \"Manage monitored routes\" further down this page."
+    )
+
+    latest_per_route = df.loc[df.groupby(["city", "route"])["timestamp"].idxmax()].copy()
+    latest_per_route["Status"] = latest_per_route["congestion_pct"].map(
+        lambda p: "{} {}".format(*congestion_status(p))
+    )
+    status_table = (
+        latest_per_route[["city", "route", "congestion_pct", "Status", "timestamp"]]
+        .rename(columns={"city": "City", "route": "Junction / route", "congestion_pct": "Congestion (%)", "timestamp": "As of"})
+        .sort_values(["City", "Junction / route"])
+    )
+
+    st.dataframe(
+        status_table,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Congestion (%)": st.column_config.NumberColumn(format="%.1f%%"),
+            "As of": st.column_config.DatetimeColumn(format="DD MMM, HH:mm"),
+        },
+        alt="Current congestion status for every monitored junction",
+    )
+    st.download_button(
+        "Download junction status as CSV",
+        status_table.to_csv(index=False),
+        file_name="junction_status_overview.csv",
+        icon=":material/download:",
+    )
+
+    st.divider()
+
     # --- Filters ---
     f1, f2, f3 = st.columns([1, 1.4, 1.6])
     with f1:
