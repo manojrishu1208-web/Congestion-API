@@ -10,6 +10,9 @@ The "Manage monitored routes" section needs an API key (for geocoding
 addresses) — it reads the same key as the collector.
 """
 
+import os
+import subprocess
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -19,6 +22,7 @@ import db
 import traffic_api
 
 WEEKDAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 st.set_page_config(page_title="Traffic congestion dashboard", page_icon=":material/traffic:", layout="wide")
 
@@ -26,8 +30,22 @@ STATUS_BADGE_COLOR = {"Light": "green", "Moderate": "yellow", "Heavy": "orange",
 STATUS_ICON = {"Light": ":material/trending_down:", "Moderate": ":material/remove:", "Heavy": ":material/trending_up:", "Severe": ":material/priority_high:"}
 
 
+def pull_latest_data():
+    """Best-effort: pull whatever the GitHub Actions collector has pushed since
+    we last checked. Silently does nothing if there's no internet, no git, or
+    local changes in the way — the dashboard just shows what it already has."""
+    try:
+        subprocess.run(
+            ["git", "pull", "--ff-only", "--quiet"],
+            cwd=PROJECT_DIR, timeout=15, capture_output=True, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 @st.cache_data(ttl=60)
 def load_data():
+    pull_latest_data()
     return db.load_dataframe()
 
 
