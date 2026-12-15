@@ -108,22 +108,24 @@ def render_location_section(sub_df, city_colors, kind, noun):
         return
 
     cities_here = sorted(sub_df["city"].unique())
-    latest_ts = sub_df["timestamp"].max()
-    latest = sub_df[sub_df["timestamp"] == latest_ts]
+    # Each city's own most recent reading, independent of the others — a single
+    # ad-hoc "add now" reading for one city must not make another city with
+    # slightly older (but perfectly fine) data look like it has "no data".
+    latest_per_city = sub_df.loc[sub_df.groupby("city")["timestamp"].idxmax()].set_index("city")
 
     # --- Per-city current status cards ---
     card_cols = st.columns(len(cities_here))
     for i, city in enumerate(cities_here):
-        city_latest = latest.loc[latest["city"] == city, "congestion_pct"]
         col = card_cols[i]
-        if city_latest.empty:
+        if city not in latest_per_city.index:
             col.metric(city, "no data")
             continue
-        pct = city_latest.mean()
+        row = latest_per_city.loc[city]
+        pct = row["congestion_pct"]
         _, label = congestion_status(pct)
         col.metric(city, f"{pct:.0f}%", border=True)
         col.badge(f"{label} traffic", icon=STATUS_ICON[label], color=STATUS_BADGE_COLOR[label])
-        col.caption(f"as of {latest_ts.strftime('%d %b, %H:%M')} IST")
+        col.caption(f"as of {row['timestamp'].strftime('%d %b, %H:%M')} IST")
 
     # --- Status overview: every monitored location, one row each ---
     st.subheader(f"{noun} status overview", icon=":material/signpost:")
