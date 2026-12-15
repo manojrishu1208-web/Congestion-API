@@ -1,8 +1,9 @@
 name: Collect traffic data
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
+  # No "schedule:" trigger here — GitHub's own cron scheduler is unreliable
+  # at 5-minute frequency (it can lag by hours). An external free pinger
+  # (cron-job.org) calls this via the API every 5 minutes instead; see README.
   workflow_dispatch: {}
 
 permissions:
