@@ -48,19 +48,47 @@ from datetime import datetime, timezone
 import requests
 
 import db
-from traffic_api import assign_colors, fetch_route_traffic, get_api_key, load_cities
+from traffic_api import (
+    assign_colors,
+    fetch_junction_flow,
+    fetch_route_traffic,
+    get_api_key,
+    get_tomtom_api_key,
+    load_cities,
+)
 
 
 def run_snapshot(api_key):
     timestamp = datetime.now(timezone.utc).isoformat()
     cities = load_cities()
     rows = []
+    tomtom_key = None  # fetched lazily, only if a junction is actually configured
     for city, cfg in cities.items():
-        for label, origin, dest in cfg["routes"]:
+        for label, origin, dest in cfg.get("routes", []):
             try:
                 r = fetch_route_traffic(origin, dest, api_key)
             except (requests.RequestException, RuntimeError) as e:
                 print(f"  [warn] {city} / {label}: request failed ({e})")
+                continue
+            rows.append(
+                {
+                    "timestamp": timestamp,
+                    "city": city,
+                    "route": label,
+                    "distance_m": r["distance_m"],
+                    "duration_s": r["duration_s"],
+                    "duration_in_traffic_s": r["duration_in_traffic_s"],
+                    "congestion_ratio": r["congestion_ratio"],
+                }
+            )
+
+        for label, point in cfg.get("junctions", []):
+            try:
+                if tomtom_key is None:
+                    tomtom_key = get_tomtom_api_key()
+                r = fetch_junction_flow(point, tomtom_key)
+            except (requests.RequestException, RuntimeError) as e:
+                print(f"  [warn] {city} / {label} (junction): request failed ({e})")
                 continue
             rows.append(
                 {

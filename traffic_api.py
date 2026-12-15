@@ -13,6 +13,12 @@ DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 ROUTES_CONFIG_FILE = "routes_config.json"
 
+# TomTom is used only for single-point junctions — Google's Distance Matrix
+# can't measure congestion at one point, only travel time between two.
+TOMTOM_API_KEY_ENV = "TOMTOM_API_KEY"
+TOMTOM_API_KEY_FILE = "tomtom_api_key.txt"
+TOMTOM_FLOW_URL = "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json"
+
 # Seed data the first time routes_config.json doesn't exist yet. After that,
 # the JSON file is the source of truth — edit it directly, or through the
 # dashboard's "Manage monitored routes" section.
@@ -70,6 +76,24 @@ def get_api_key():
     )
 
 
+def get_tomtom_api_key():
+    """Like get_api_key, but for TomTom (used only for junctions) and raises
+    instead of exiting, so a missing key fails just that one junction, not
+    the whole collector run."""
+    key = os.environ.get(TOMTOM_API_KEY_ENV)
+    if key:
+        return key
+    if os.path.isfile(TOMTOM_API_KEY_FILE):
+        with open(TOMTOM_API_KEY_FILE, "r", encoding="utf-8") as f:
+            key = f.read().strip()
+        if key:
+            return key
+    raise RuntimeError(
+        f"No TomTom API key found. Set ${TOMTOM_API_KEY_ENV} or create '{TOMTOM_API_KEY_FILE}' "
+        "with a free key from https://developer.tomtom.com/"
+    )
+
+
 # Fixed categorical order (never cycled) — reused by the CLI charts and the dashboard.
 CATEGORICAL_PALETTE = [
     "#257de0", "#f47230", "#00b894", "#f2a600",
@@ -109,6 +133,34 @@ def search_places(query, api_key, max_results=5):
         }
         for place in places
     ]
+
+
+def fetch_junction_flow(point, tomtom_key):
+    """Current congestion at a single point (a junction), via TomTom's Flow
+    Segment Data API — the only piece of this project that isn't Google, since
+    Google has no single-point congestion measure. Returns the same shape as
+    fetch_route_traffic so the collector can treat routes and junctions alike."""
+    resp = requests.get(
+        TOMTOM_FLOW_URL,
+        params={"point": f"{point[0]},{point[1]}", "unit": "KMPH", "key": tomtom_key},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+    if "flowSegmentData" not in payload:
+        raise RuntimeError(f"TomTom error: {payload.get('error', payload)}")
+
+    data = payload["flowSegmentData"]
+    duration = data["freeFlowTravelTime"]  # seconds, no traffic
+    duration_in_traffic = data["currentTravelTime"]  # seconds, current traffic
+    congestion_ratio = (duration_in_traffic / duration - 1) if duration else None
+
+    return {
+        "duration_s": duration,
+        "duration_in_traffic_s": duration_in_traffic,
+        "distance_m": None,
+        "congestion_ratio": congestion_ratio,
+    }
 
 
 def fetch_route_traffic(origin, dest, api_key):

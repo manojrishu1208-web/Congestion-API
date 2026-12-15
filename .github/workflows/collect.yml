@@ -25,6 +25,7 @@ jobs:
       - name: Run snapshot
         env:
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          TOMTOM_API_KEY: ${{ secrets.TOMTOM_API_KEY }}
         run: python traffic_congestion.py snapshot
 
       - name: Commit updated database

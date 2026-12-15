@@ -1,4 +1,5 @@
 api_key.txt
+tomtom_api_key.txt
 __pycache__/
 *.pyc
 congestion_snapshot.png

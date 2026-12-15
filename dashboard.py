@@ -81,8 +81,8 @@ else:
     # --- Junction status overview: every monitored route, one row each ---
     st.subheader("Junction status overview", icon=":material/signpost:")
     st.caption(
-        "Current congestion status for every monitored junction — for reporting and quick review. "
-        "To add a new junction, see \"Manage monitored routes\" further down this page."
+        "Current congestion status for every monitored route and junction — for reporting and quick review. "
+        "To add a new one, see \"Manage monitored locations\" further down this page."
     )
 
     latest_per_route = df.loc[df.groupby(["city", "route"])["timestamp"].idxmax()].copy()
@@ -254,14 +254,19 @@ else:
             icon=":material/download:",
         )
 
-# --- Manage monitored routes ---
-st.subheader("Manage monitored routes", icon=":material/edit_road:")
+# --- Manage monitored locations (routes and junctions) ---
+st.subheader("Manage monitored locations", icon=":material/edit_road:")
 st.caption(
-    "Add or remove the road segments the collector checks. Save here, then push "
-    "to GitHub so the scheduled collector picks up the change too."
+    "Add or remove what the collector checks. Save here, then push to GitHub "
+    "so the scheduled collector picks up the change too."
 )
 
 cities_config = traffic_api.load_cities()
+for _cfg in cities_config.values():
+    _cfg.setdefault("routes", [])
+    _cfg.setdefault("junctions", [])
+
+st.markdown("**Routes** — congestion between two points (via Google)")
 
 with st.expander("Add a route by place name", icon=":material/add_location:"):
     with st.form("search_route_form", border=False):
@@ -321,7 +326,7 @@ with st.expander("Add a route by place name", icon=":material/add_location:"):
 
 st.caption("Or edit coordinates directly (add/remove rows with the table's own controls):")
 
-records = [
+route_records = [
     {
         "city": city,
         "route": label,
@@ -331,14 +336,14 @@ records = [
         "dest_lon": dest[1],
     }
     for city, cfg in cities_config.items()
-    for label, origin, dest in cfg["routes"]
+    for label, origin, dest in cfg.get("routes", [])
 ]
 routes_df = pd.DataFrame(
-    records,
+    route_records,
     columns=["city", "route", "origin_lat", "origin_lon", "dest_lat", "dest_lon"],
 )
 
-edited = st.data_editor(
+edited_routes = st.data_editor(
     routes_df,
     key="routes_editor",
     num_rows="dynamic",
@@ -354,16 +359,102 @@ edited = st.data_editor(
     alt="Editable table of monitored city routes and their coordinates",
 )
 
-if st.button("Save changes", icon=":material/save:", type="primary"):
-    new_cities = {}
-    for _, row in edited.iterrows():
+if st.button("Save routes", icon=":material/save:", type="primary", key="save_routes"):
+    new_cities = {city: {"routes": [], "junctions": cfg.get("junctions", [])} for city, cfg in cities_config.items()}
+    for _, row in edited_routes.iterrows():
         if not row["city"] or not row["route"]:
             continue
-        new_cities.setdefault(row["city"], {"routes": []})
+        new_cities.setdefault(row["city"], {"routes": [], "junctions": []})
         new_cities[row["city"]]["routes"].append(
             [row["route"], [row["origin_lat"], row["origin_lon"]], [row["dest_lat"], row["dest_lon"]]]
         )
     traffic_api.save_cities(new_cities)
     st.cache_data.clear()
-    st.success("Saved to routes_config.json.")
+    st.success("Saved routes to routes_config.json.")
+    st.rerun()
+
+st.markdown("**Junctions** — congestion at a single point (via TomTom)")
+
+with st.expander("Add a junction by place name", icon=":material/add_location:"):
+    with st.form("search_junction_form", border=False):
+        jn_city = st.text_input("City", key="new_junction_city")
+        jn_label = st.text_input("Junction label", placeholder="e.g. Ayodhya Chowk", key="new_junction_label")
+        jn_query = st.text_input("Place name", key="new_junction_query")
+        jn_search_submitted = st.form_submit_button("Search", icon=":material/search:")
+
+    if jn_search_submitted:
+        if not (jn_city and jn_label and jn_query):
+            st.error("Fill in all three fields.")
+            st.session_state.pop("junction_candidates", None)
+        else:
+            try:
+                api_key = traffic_api.get_api_key()
+                jn_results = traffic_api.search_places(f"{jn_query}, {jn_city}", api_key)
+            except (RuntimeError, SystemExit) as e:
+                st.error(f"Search failed: {e}")
+                st.session_state.pop("junction_candidates", None)
+            else:
+                if not jn_results:
+                    st.error("No matching places found — try a more specific name.")
+                    st.session_state.pop("junction_candidates", None)
+                else:
+                    st.session_state["junction_candidates"] = {
+                        "city": jn_city,
+                        "label": jn_label,
+                        "results": jn_results,
+                    }
+
+    jn_candidates = st.session_state.get("junction_candidates")
+    if jn_candidates:
+        st.caption(f"Pick the correct match for **{jn_candidates['label']}** in {jn_candidates['city']}:")
+        jn_options = [f"{r['name']} — {r['address']}" for r in jn_candidates["results"]]
+        jn_choice = st.selectbox("Match", jn_options, key="junction_choice")
+        if st.button("Add this junction", icon=":material/add:", type="primary", key="add_junction"):
+            jn_pick = jn_candidates["results"][jn_options.index(jn_choice)]
+            cities_config.setdefault(jn_candidates["city"], {"routes": [], "junctions": []})
+            cities_config[jn_candidates["city"]].setdefault("junctions", [])
+            cities_config[jn_candidates["city"]]["junctions"].append(
+                [jn_candidates["label"], [jn_pick["lat"], jn_pick["lng"]]]
+            )
+            traffic_api.save_cities(cities_config)
+            st.session_state.pop("junction_candidates", None)
+            st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']}.")
+            st.rerun()
+
+    st.caption(
+        "Can't find a place? Open it on [Google Maps](https://maps.google.com), right-click the exact spot, "
+        "click the lat/lon shown at the top of the menu to copy it, then paste the numbers into the table below."
+    )
+
+junction_records = [
+    {"city": city, "junction": label, "lat": point[0], "lon": point[1]}
+    for city, cfg in cities_config.items()
+    for label, point in cfg.get("junctions", [])
+]
+junctions_df = pd.DataFrame(junction_records, columns=["city", "junction", "lat", "lon"])
+
+edited_junctions = st.data_editor(
+    junctions_df,
+    key="junctions_editor",
+    num_rows="dynamic",
+    hide_index=True,
+    column_config={
+        "city": st.column_config.TextColumn("City"),
+        "junction": st.column_config.TextColumn("Junction"),
+        "lat": st.column_config.NumberColumn("Latitude", format="%.4f"),
+        "lon": st.column_config.NumberColumn("Longitude", format="%.4f"),
+    },
+    alt="Editable table of monitored junctions and their coordinates",
+)
+
+if st.button("Save junctions", icon=":material/save:", type="primary", key="save_junctions"):
+    new_cities = {city: {"routes": cfg.get("routes", []), "junctions": []} for city, cfg in cities_config.items()}
+    for _, row in edited_junctions.iterrows():
+        if not row["city"] or not row["junction"]:
+            continue
+        new_cities.setdefault(row["city"], {"routes": [], "junctions": []})
+        new_cities[row["city"]]["junctions"].append([row["junction"], [row["lat"], row["lon"]]])
+    traffic_api.save_cities(new_cities)
+    st.cache_data.clear()
+    st.success("Saved junctions to routes_config.json.")
     st.rerun()
