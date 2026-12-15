@@ -268,7 +268,15 @@ def render_location_section(sub_df, city_colors, kind, noun):
     loc_df = filtered[(filtered["city"] == profile_city) & (filtered["route"] == profile_loc)]
     hourly = loc_df.groupby("hour")["congestion_pct"].mean().reindex(range(24))
 
-    fig4 = go.Figure(go.Bar(x=hourly.index, y=hourly.values, marker_color="#257de0"))
+    fig4 = go.Figure(
+        go.Scatter(
+            x=hourly.index, y=hourly.values,
+            mode="lines+markers",
+            line=dict(color="#257de0", width=2),
+            marker=dict(size=6),
+            connectgaps=False,
+        )
+    )
     fig4.update_layout(
         template="simple_white",
         xaxis_title="Hour of day",
