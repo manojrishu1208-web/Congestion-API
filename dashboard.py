@@ -129,6 +129,13 @@ else:
         file_name="junction_status_overview.csv",
         icon=":material/download:",
     )
+    st.download_button(
+        "Download complete dataset as CSV",
+        df.to_csv(index=False),
+        file_name="traffic_data_complete.csv",
+        icon=":material/download:",
+        help="Every reading ever collected, regardless of the filters below — nothing is ever deleted from the database.",
+    )
 
     # --- Filters ---
     f1, f2, f3 = st.columns([1, 1.4, 1.6])
@@ -265,22 +272,12 @@ else:
             height=300,
             alt="Filtered traffic readings, most recent first",
         )
-        dl1, dl2 = st.columns(2)
-        with dl1:
-            st.download_button(
-                "Download filtered data as CSV",
-                filtered.to_csv(index=False),
-                file_name="traffic_data_export.csv",
-                icon=":material/download:",
-            )
-        with dl2:
-            st.download_button(
-                "Download complete dataset as CSV",
-                df.to_csv(index=False),
-                file_name="traffic_data_complete.csv",
-                icon=":material/download:",
-                help="Every reading ever collected, ignoring the filters above — nothing is ever deleted from the database.",
-            )
+        st.download_button(
+            "Download filtered data as CSV",
+            filtered.to_csv(index=False),
+            file_name="traffic_data_export.csv",
+            icon=":material/download:",
+        )
 
 # --- Manage monitored locations (routes and junctions) ---
 st.subheader("Manage monitored locations", icon=":material/edit_road:")
