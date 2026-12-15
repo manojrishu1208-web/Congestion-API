@@ -265,12 +265,22 @@ else:
             height=300,
             alt="Filtered traffic readings, most recent first",
         )
-        st.download_button(
-            "Download filtered data as CSV",
-            filtered.to_csv(index=False),
-            file_name="traffic_data_export.csv",
-            icon=":material/download:",
-        )
+        dl1, dl2 = st.columns(2)
+        with dl1:
+            st.download_button(
+                "Download filtered data as CSV",
+                filtered.to_csv(index=False),
+                file_name="traffic_data_export.csv",
+                icon=":material/download:",
+            )
+        with dl2:
+            st.download_button(
+                "Download complete dataset as CSV",
+                df.to_csv(index=False),
+                file_name="traffic_data_complete.csv",
+                icon=":material/download:",
+                help="Every reading ever collected, ignoring the filters above — nothing is ever deleted from the database.",
+            )
 
 # --- Manage monitored locations (routes and junctions) ---
 st.subheader("Manage monitored locations", icon=":material/edit_road:")
