@@ -12,10 +12,12 @@ for junctions) — they read the same keys as the collector.
 
 import os
 import subprocess
+from datetime import datetime, timezone
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 
 import db
@@ -57,6 +59,43 @@ def congestion_status(pct):
     elif pct < 60:
         return "🟠", "Heavy"
     return "🔴", "Severe"
+
+
+def fetch_and_insert_route(city, label, origin, dest):
+    """Best-effort immediate reading for a newly added route, so it shows up
+    right away instead of waiting for the next scheduled collector run."""
+    try:
+        api_key = traffic_api.get_api_key()
+        r = traffic_api.fetch_route_traffic(origin, dest, api_key)
+    except (requests.RequestException, RuntimeError, SystemExit):
+        return False
+    conn = db.get_connection()
+    db.insert_readings(conn, [{
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "city": city, "route": label, "kind": "route",
+        "distance_m": r["distance_m"], "duration_s": r["duration_s"],
+        "duration_in_traffic_s": r["duration_in_traffic_s"], "congestion_ratio": r["congestion_ratio"],
+    }])
+    conn.close()
+    return True
+
+
+def fetch_and_insert_junction(city, label, point):
+    """Best-effort immediate reading for a newly added junction."""
+    try:
+        tomtom_key = traffic_api.get_tomtom_api_key()
+        r = traffic_api.fetch_junction_flow(point, tomtom_key)
+    except (requests.RequestException, RuntimeError, SystemExit):
+        return False
+    conn = db.get_connection()
+    db.insert_readings(conn, [{
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "city": city, "route": label, "kind": "junction",
+        "distance_m": r["distance_m"], "duration_s": r["duration_s"],
+        "duration_in_traffic_s": r["duration_in_traffic_s"], "congestion_ratio": r["congestion_ratio"],
+    }])
+    conn.close()
+    return True
 
 
 def render_location_section(sub_df, city_colors, kind, noun):
@@ -312,13 +351,18 @@ def render_manage_routes(cities_config):
             if st.button("Add this route", icon=":material/add:", type="primary", key="add_route_btn"):
                 origin_pick = candidates["origin_results"][origin_options.index(origin_choice)]
                 dest_pick = candidates["dest_results"][dest_options.index(dest_choice)]
+                origin_pt = [origin_pick["lat"], origin_pick["lng"]]
+                dest_pt = [dest_pick["lat"], dest_pick["lng"]]
                 cities_config.setdefault(candidates["city"], {"routes": [], "junctions": []})
-                cities_config[candidates["city"]]["routes"].append(
-                    [candidates["route"], [origin_pick["lat"], origin_pick["lng"]], [dest_pick["lat"], dest_pick["lng"]]]
-                )
+                cities_config[candidates["city"]]["routes"].append([candidates["route"], origin_pt, dest_pt])
                 traffic_api.save_cities(cities_config)
                 st.session_state.pop("route_candidates", None)
-                st.success(f"Added '{candidates['route']}' in {candidates['city']}.")
+                st.cache_data.clear()
+                if fetch_and_insert_route(candidates["city"], candidates["route"], origin_pt, dest_pt):
+                    st.success(f"Added '{candidates['route']}' in {candidates['city']} — first reading collected.")
+                else:
+                    st.success(f"Added '{candidates['route']}' in {candidates['city']}.")
+                    st.warning("Couldn't fetch an immediate reading — it'll be collected on the next scheduled run instead.")
                 st.rerun()
 
         st.caption(
@@ -362,17 +406,23 @@ def render_manage_routes(cities_config):
     )
 
     if st.button("Save routes", icon=":material/save:", type="primary", key="save_routes"):
+        existing = {(city, label) for city, cfg in cities_config.items() for label, _, _ in cfg.get("routes", [])}
         new_cities = {city: {"routes": [], "junctions": cfg.get("junctions", [])} for city, cfg in cities_config.items()}
+        newly_added = []
         for _, row in edited_routes.iterrows():
             if not row["city"] or not row["route"]:
                 continue
+            origin_pt = [row["origin_lat"], row["origin_lon"]]
+            dest_pt = [row["dest_lat"], row["dest_lon"]]
             new_cities.setdefault(row["city"], {"routes": [], "junctions": []})
-            new_cities[row["city"]]["routes"].append(
-                [row["route"], [row["origin_lat"], row["origin_lon"]], [row["dest_lat"], row["dest_lon"]]]
-            )
+            new_cities[row["city"]]["routes"].append([row["route"], origin_pt, dest_pt])
+            if (row["city"], row["route"]) not in existing:
+                newly_added.append((row["city"], row["route"], origin_pt, dest_pt))
         traffic_api.save_cities(new_cities)
         st.cache_data.clear()
-        st.success("Saved routes to routes_config.json.")
+        for city, label, origin_pt, dest_pt in newly_added:
+            fetch_and_insert_route(city, label, origin_pt, dest_pt)
+        st.success(f"Saved routes to routes_config.json ({len(newly_added)} new reading(s) collected).")
         st.rerun()
 
 
@@ -419,14 +469,18 @@ def render_manage_junctions(cities_config):
             jn_choice = st.selectbox("Match", jn_options, key="junction_choice")
             if st.button("Add this junction", icon=":material/add:", type="primary", key="add_junction_btn"):
                 jn_pick = jn_candidates["results"][jn_options.index(jn_choice)]
+                jn_pt = [jn_pick["lat"], jn_pick["lng"]]
                 cities_config.setdefault(jn_candidates["city"], {"routes": [], "junctions": []})
                 cities_config[jn_candidates["city"]].setdefault("junctions", [])
-                cities_config[jn_candidates["city"]]["junctions"].append(
-                    [jn_candidates["label"], [jn_pick["lat"], jn_pick["lng"]]]
-                )
+                cities_config[jn_candidates["city"]]["junctions"].append([jn_candidates["label"], jn_pt])
                 traffic_api.save_cities(cities_config)
                 st.session_state.pop("junction_candidates", None)
-                st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']}.")
+                st.cache_data.clear()
+                if fetch_and_insert_junction(jn_candidates["city"], jn_candidates["label"], jn_pt):
+                    st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']} — first reading collected.")
+                else:
+                    st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']}.")
+                    st.warning("Couldn't fetch an immediate reading — it'll be collected on the next scheduled run instead.")
                 st.rerun()
 
         st.caption(
@@ -458,15 +512,22 @@ def render_manage_junctions(cities_config):
     )
 
     if st.button("Save junctions", icon=":material/save:", type="primary", key="save_junctions"):
+        existing = {(city, label) for city, cfg in cities_config.items() for label, _ in cfg.get("junctions", [])}
         new_cities = {city: {"routes": cfg.get("routes", []), "junctions": []} for city, cfg in cities_config.items()}
+        newly_added = []
         for _, row in edited_junctions.iterrows():
             if not row["city"] or not row["junction"]:
                 continue
+            point = [row["lat"], row["lon"]]
             new_cities.setdefault(row["city"], {"routes": [], "junctions": []})
-            new_cities[row["city"]]["junctions"].append([row["junction"], [row["lat"], row["lon"]]])
+            new_cities[row["city"]]["junctions"].append([row["junction"], point])
+            if (row["city"], row["junction"]) not in existing:
+                newly_added.append((row["city"], row["junction"], point))
         traffic_api.save_cities(new_cities)
         st.cache_data.clear()
-        st.success("Saved junctions to routes_config.json.")
+        for city, label, point in newly_added:
+            fetch_and_insert_junction(city, label, point)
+        st.success(f"Saved junctions to routes_config.json ({len(newly_added)} new reading(s) collected).")
         st.rerun()
 
 
