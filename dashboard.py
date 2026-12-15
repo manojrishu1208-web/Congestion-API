@@ -181,11 +181,19 @@ def render_location_section(sub_df, city_colors, kind, noun):
 
     # --- Chart 1: congestion trend over time ---
     st.subheader("Congestion trend over time", icon=":material/show_chart:")
-    trend = (
-        filtered.groupby([pd.Grouper(key="timestamp", freq="D"), "city"])["congestion_pct"]
-        .mean()
-        .reset_index()
-    )
+    trend_mode = st.segmented_control(
+        "Granularity", ["By day", "By time of day"], default="By day", key=f"trend_mode_{kind}"
+    ) or "By day"
+    if trend_mode == "By day":
+        trend = (
+            filtered.groupby([pd.Grouper(key="timestamp", freq="D"), "city"])["congestion_pct"]
+            .mean()
+            .reset_index()
+        )
+        trend_mode_line = "lines+markers"
+    else:
+        trend = filtered[["timestamp", "city", "congestion_pct"]].sort_values("timestamp")
+        trend_mode_line = "lines+markers" if len(filtered) < 500 else "lines"
     fig1 = go.Figure()
     for city in sorted(trend["city"].unique()):
         sub = trend[trend["city"] == city]
@@ -193,7 +201,7 @@ def render_location_section(sub_df, city_colors, kind, noun):
             go.Scatter(
                 x=sub["timestamp"],
                 y=sub["congestion_pct"],
-                mode="lines+markers",
+                mode=trend_mode_line,
                 name=city,
                 line=dict(color=city_colors.get(city, "#666666"), width=2),
                 marker=dict(size=6),
@@ -206,7 +214,8 @@ def render_location_section(sub_df, city_colors, kind, noun):
         margin=dict(t=10, r=10),
         hovermode="x unified",
     )
-    st.plotly_chart(fig1, width="stretch", alt=f"Average daily congestion over time, by city, for {noun_plural}", key=f"chart_trend_{kind}")
+    trend_alt = "Average daily congestion" if trend_mode == "By day" else "Congestion at each reading, over time of day"
+    st.plotly_chart(fig1, width="stretch", alt=f"{trend_alt}, by city, for {noun_plural}", key=f"chart_trend_{kind}")
 
     # --- Chart 2: average congestion by location ---
     st.subheader(f"Average congestion by {noun.lower()}", icon=":material/bar_chart:")
