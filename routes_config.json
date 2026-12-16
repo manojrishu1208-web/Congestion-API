@@ -169,6 +169,149 @@
           22.288379799999998,
           70.7709278
         ]
+      ],
+      [
+        "150-Foot Ring Road (Madhapar Chowk - Gondal Chowkdi)",
+        [
+          22.328736,
+          70.769151
+        ],
+        [
+          22.2432,
+          70.8
+        ]
+      ],
+      [
+        "Jamnagar Road (Madhapar Chowkdi - Hospital Chowk)",
+        [
+          22.328736,
+          70.769151
+        ],
+        [
+          22.3039027,
+          70.8018487
+        ]
+      ],
+      [
+        "Ring Road-2 (Kankot - Gondal Chowkdi via Katariya)",
+        [
+          22.2404011,
+          70.7363137
+        ],
+        [
+          22.2432,
+          70.8
+        ]
+      ],
+      [
+        "Kalavad Road (Katariya Chowkdi - City Centre)",
+        [
+          22.2716501,
+          70.7445291
+        ],
+        [
+          22.2990122,
+          70.7829148
+        ]
+      ],
+      [
+        "Raiya Road (Raiya Chowkdi - Hospital Chowk)",
+        [
+          22.2706661,
+          70.790633
+        ],
+        [
+          22.3039027,
+          70.8018487
+        ]
+      ],
+      [
+        "Gondal Road / Highway (Punit Jn - Gondal)",
+        [
+          22.2824612,
+          70.7965465
+        ],
+        [
+          21.9611708,
+          70.7938777
+        ]
+      ],
+      [
+        "Rajkot-Ahmedabad Highway (NH 47)",
+        [
+          22.3038945,
+          70.8021599
+        ],
+        [
+          23.0225237,
+          72.5712864
+        ]
+      ],
+      [
+        "Rajkot-Jetpur Highway",
+        [
+          22.3038945,
+          70.8021599
+        ],
+        [
+          21.7546665,
+          70.6179777
+        ]
+      ],
+      [
+        "Rajkot-Atkot Highway (R.K. University Circle - Atkot)",
+        [
+          22.2402514,
+          70.9007823
+        ],
+        [
+          22.0098506,
+          71.1478223
+        ]
+      ],
+      [
+        "Rajkot-Bhavnagar Highway",
+        [
+          22.3038945,
+          70.8021599
+        ],
+        [
+          21.7644725,
+          72.1519304
+        ]
+      ],
+      [
+        "Racecourse Ring Road Loop A (Bahumali Bhavan - Police HQ)",
+        [
+          22.3062006,
+          70.7946435
+        ],
+        [
+          22.3098262,
+          70.7931314
+        ]
+      ],
+      [
+        "Racecourse Ring Road Loop B (New NCC Chowk - Bahumali Bhavan)",
+        [
+          22.289729,
+          70.79043
+        ],
+        [
+          22.3062006,
+          70.7946435
+        ]
+      ],
+      [
+        "Jamnagar Rd-150 Ft Ring Rd Link (Madhapar - Punitnagar Tank)",
+        [
+          22.328736,
+          70.769151
+        ],
+        [
+          22.2471866,
+          70.7965722
+        ]
       ]
     ],
     "junctions": [
@@ -212,6 +355,104 @@
         [
           22.287,
           70.7801
+        ]
+      ],
+      [
+        "Hospital Chowk",
+        [
+          22.3039027,
+          70.8018487
+        ]
+      ],
+      [
+        "Madhapar Chowk / Chowkdi",
+        [
+          22.328736,
+          70.769151
+        ]
+      ],
+      [
+        "Katariya Chowkdi",
+        [
+          22.2716501,
+          70.7445291
+        ]
+      ],
+      [
+        "Punit Junction",
+        [
+          22.2824612,
+          70.7965465
+        ]
+      ],
+      [
+        "Dhebar Chowk",
+        [
+          22.2947915,
+          70.8028901
+        ]
+      ],
+      [
+        "Aji Industrial Estate Jn",
+        [
+          22.286985,
+          70.8224009
+        ]
+      ],
+      [
+        "Bahumali Bhavan Chowk",
+        [
+          22.3062006,
+          70.7946435
+        ]
+      ],
+      [
+        "Police Headquarters Circle",
+        [
+          22.3098262,
+          70.7931314
+        ]
+      ],
+      [
+        "New NCC Chowk",
+        [
+          22.289729,
+          70.79043
+        ]
+      ],
+      [
+        "Kishanpara Chowk",
+        [
+          22.2979717,
+          70.7882033
+        ]
+      ],
+      [
+        "District Panchayat Chowk",
+        [
+          22.2981119,
+          70.7918423
+        ]
+      ],
+      [
+        "R.K. University Circle",
+        [
+          22.2402514,
+          70.9007823
+        ]
+      ],
+      [
+        "Nana Mava Circle",
+        [
+          22.2779397,
+          70.7812775
+        ]
+      ],
+      [
+        "RMC West Zone Office Circle",
+        [
+          22.2796681,
+          70.774529
         ]
       ]
     ]
