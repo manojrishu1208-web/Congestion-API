@@ -2,6 +2,7 @@
 
 import copy
 import json
+import math
 import os
 import sys
 
@@ -16,8 +17,10 @@ ROUTES_CONFIG_FILE = "routes_config.json"
 # A junction has no "travel time" of its own, so Google's Distance Matrix
 # (which needs an origin and a destination) measures a short segment
 # straddling it instead — two points this far apart (degrees latitude;
-# ~0.0009 is about 100m), centered on the junction.
-JUNCTION_STRADDLE_OFFSET_DEG = 0.0009
+# ~0.002 is about 220m), centered on the junction. Tested empirically:
+# shorter spans (~100m) detour around one-way streets/circles far more
+# often, since a short, direct path frequently doesn't exist there.
+JUNCTION_STRADDLE_OFFSET_DEG = 0.002
 
 # Seed data the first time routes_config.json doesn't exist yet. After that,
 # the JSON file is the source of truth — edit it directly, or through the
@@ -76,11 +79,51 @@ def get_api_key():
     )
 
 
-def straddle_point(point, offset_deg=JUNCTION_STRADDLE_OFFSET_DEG):
-    """Two points straddling a junction (north/south of it), for measuring its
-    congestion as a short Google route rather than a single point."""
+def _straddle_directions(point, offset_deg):
+    """Candidate point-pairs straddling a junction, in four directions (N-S,
+    E-W, and the two diagonals), each the same physical distance apart."""
     lat, lon = point
-    return [lat - offset_deg, lon], [lat + offset_deg, lon]
+    lon_offset = offset_deg / math.cos(math.radians(lat))  # degrees longitude for the same physical span
+    diag_lat = offset_deg / math.sqrt(2)
+    diag_lon = lon_offset / math.sqrt(2)
+    return {
+        "N-S": ([lat - offset_deg, lon], [lat + offset_deg, lon]),
+        "E-W": ([lat, lon - lon_offset], [lat, lon + lon_offset]),
+        "NE-SW": ([lat - diag_lat, lon - diag_lon], [lat + diag_lat, lon + diag_lon]),
+        "NW-SE": ([lat - diag_lat, lon + diag_lon], [lat + diag_lat, lon - diag_lon]),
+    }
+
+
+def calibrate_junction_points(point, api_key, offset_deg=JUNCTION_STRADDLE_OFFSET_DEG, max_detour_factor=3.0):
+    """Pick which direction to straddle a junction in, instead of always N-S.
+    A plain fixed offset can land on the wrong side of a one-way street or
+    divider, making Google route a multi-km detour between two points that
+    are really ~200m apart — that detour's "congestion" has nothing to do
+    with the junction. This tries all four directions, discards any whose
+    routed distance is an unreasonable multiple of the expected ~200m (a
+    detour), and among what's left keeps the busiest one — the junction's
+    main road, not a quiet side street. Returns (point_a, point_b, direction,
+    result, is_sane); is_sane is False only if every direction detoured, in
+    which case the least-bad one is returned so the junction still gets data,
+    but it's worth a manual look."""
+    expected_m = offset_deg * 2 * 111_320  # straight-line span, meters
+    candidates = []
+    for direction, (pt_a, pt_b) in _straddle_directions(point, offset_deg).items():
+        try:
+            r = fetch_route_traffic(pt_a, pt_b, api_key)
+        except (requests.RequestException, RuntimeError):
+            continue
+        is_sane = r["distance_m"] is not None and r["distance_m"] <= expected_m * max_detour_factor
+        candidates.append((direction, pt_a, pt_b, r, is_sane))
+
+    if not candidates:
+        raise RuntimeError("Could not measure any direction around this junction.")
+
+    pool = [c for c in candidates if c[4]] or candidates
+    direction, pt_a, pt_b, r, is_sane = max(
+        pool, key=lambda c: c[3]["congestion_ratio"] if c[3]["congestion_ratio"] is not None else -999
+    )
+    return pt_a, pt_b, direction, r, is_sane
 
 
 # Fixed categorical order (never cycled) — reused by the CLI charts and the dashboard.

@@ -61,6 +61,17 @@ def congestion_status(pct):
     return "🔴", "Severe"
 
 
+def _insert_reading(city, label, kind, r):
+    conn = db.get_connection()
+    db.insert_readings(conn, [{
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "city": city, "route": label, "kind": kind,
+        "distance_m": r["distance_m"], "duration_s": r["duration_s"],
+        "duration_in_traffic_s": r["duration_in_traffic_s"], "congestion_ratio": r["congestion_ratio"],
+    }])
+    conn.close()
+
+
 def fetch_and_insert_route(city, label, origin, dest):
     """Best-effort immediate reading for a newly added route, so it shows up
     right away instead of waiting for the next scheduled collector run."""
@@ -69,14 +80,7 @@ def fetch_and_insert_route(city, label, origin, dest):
         r = traffic_api.fetch_route_traffic(origin, dest, api_key)
     except (requests.RequestException, RuntimeError, SystemExit):
         return False
-    conn = db.get_connection()
-    db.insert_readings(conn, [{
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "city": city, "route": label, "kind": "route",
-        "distance_m": r["distance_m"], "duration_s": r["duration_s"],
-        "duration_in_traffic_s": r["duration_in_traffic_s"], "congestion_ratio": r["congestion_ratio"],
-    }])
-    conn.close()
+    _insert_reading(city, label, "route", r)
     return True
 
 
@@ -88,14 +92,7 @@ def fetch_and_insert_junction(city, label, point_a, point_b):
         r = traffic_api.fetch_route_traffic(point_a, point_b, api_key)
     except (requests.RequestException, RuntimeError, SystemExit):
         return False
-    conn = db.get_connection()
-    db.insert_readings(conn, [{
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "city": city, "route": label, "kind": "junction",
-        "distance_m": r["distance_m"], "duration_s": r["duration_s"],
-        "duration_in_traffic_s": r["duration_in_traffic_s"], "congestion_ratio": r["congestion_ratio"],
-    }])
-    conn.close()
+    _insert_reading(city, label, "junction", r)
     return True
 
 
@@ -509,19 +506,31 @@ def render_manage_junctions(cities_config):
             jn_choice = st.selectbox("Match", jn_options, key="junction_choice")
             if st.button("Add this junction", icon=":material/add:", type="primary", key="add_junction_btn"):
                 jn_pick = jn_candidates["results"][jn_options.index(jn_choice)]
-                jn_pt_a, jn_pt_b = traffic_api.straddle_point([jn_pick["lat"], jn_pick["lng"]])
-                cities_config.setdefault(jn_candidates["city"], {"routes": [], "junctions": []})
-                cities_config[jn_candidates["city"]].setdefault("junctions", [])
-                cities_config[jn_candidates["city"]]["junctions"].append([jn_candidates["label"], jn_pt_a, jn_pt_b])
-                traffic_api.save_cities(cities_config)
-                st.session_state.pop("junction_candidates", None)
-                st.cache_data.clear()
-                if fetch_and_insert_junction(jn_candidates["city"], jn_candidates["label"], jn_pt_a, jn_pt_b):
-                    st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']} — first reading collected.")
+                try:
+                    api_key = traffic_api.get_api_key()
+                    jn_pt_a, jn_pt_b, direction, r, is_sane = traffic_api.calibrate_junction_points(
+                        [jn_pick["lat"], jn_pick["lng"]], api_key
+                    )
+                except (requests.RequestException, RuntimeError, SystemExit) as e:
+                    st.error(f"Couldn't measure this junction: {e}")
                 else:
-                    st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']}.")
-                    st.warning("Couldn't fetch an immediate reading — it'll be collected on the next scheduled run instead.")
-                st.rerun()
+                    cities_config.setdefault(jn_candidates["city"], {"routes": [], "junctions": []})
+                    cities_config[jn_candidates["city"]].setdefault("junctions", [])
+                    cities_config[jn_candidates["city"]]["junctions"].append([jn_candidates["label"], jn_pt_a, jn_pt_b])
+                    traffic_api.save_cities(cities_config)
+                    st.session_state.pop("junction_candidates", None)
+                    st.cache_data.clear()
+                    _insert_reading(jn_candidates["city"], jn_candidates["label"], "junction", r)
+                    st.success(
+                        f"Added '{jn_candidates['label']}' in {jn_candidates['city']} "
+                        f"(measured along {direction}) — first reading collected."
+                    )
+                    if not is_sane:
+                        st.warning(
+                            "Every direction detoured around this junction instead of a short direct path — "
+                            "the reading may not be representative. Worth checking manually on a map."
+                        )
+                    st.rerun()
 
         st.caption(
             "Can't find a place? Open it on [Google Maps](https://maps.google.com), right-click the exact spot, "
