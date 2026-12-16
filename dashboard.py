@@ -389,6 +389,25 @@ def render_manage_routes(cities_config):
             "click the lat/lon shown at the top of the menu to copy it, then paste the numbers into the table below."
         )
 
+    with st.expander("Remove a route", icon=":material/delete:"):
+        all_routes = [
+            (city, label) for city, cfg in cities_config.items() for label, _, _ in cfg.get("routes", [])
+        ]
+        if not all_routes:
+            st.caption("No routes to remove.")
+        else:
+            route_options = [f"{city} — {label}" for city, label in all_routes]
+            route_to_remove = st.selectbox("Route to remove", route_options, key="remove_route_choice")
+            if st.button("Remove this route", icon=":material/delete:", key="remove_route_btn"):
+                rm_city, rm_label = all_routes[route_options.index(route_to_remove)]
+                cities_config[rm_city]["routes"] = [
+                    r for r in cities_config[rm_city]["routes"] if r[0] != rm_label
+                ]
+                traffic_api.save_cities(cities_config)
+                st.cache_data.clear()
+                st.success(f"Removed '{rm_label}' from {rm_city}. Past readings are kept — only future collection stops.")
+                st.rerun()
+
     st.caption("Or edit coordinates directly (add/remove rows with the table's own controls):")
 
     route_records = [
@@ -506,6 +525,25 @@ def render_manage_junctions(cities_config):
             "Can't find a place? Open it on [Google Maps](https://maps.google.com), right-click the exact spot, "
             "click the lat/lon shown at the top of the menu to copy it, then paste the numbers into the table below."
         )
+
+    with st.expander("Remove a junction", icon=":material/delete:"):
+        all_junctions = [
+            (city, label) for city, cfg in cities_config.items() for label, _ in cfg.get("junctions", [])
+        ]
+        if not all_junctions:
+            st.caption("No junctions to remove.")
+        else:
+            junction_options = [f"{city} — {label}" for city, label in all_junctions]
+            junction_to_remove = st.selectbox("Junction to remove", junction_options, key="remove_junction_choice")
+            if st.button("Remove this junction", icon=":material/delete:", key="remove_junction_btn"):
+                rm_city, rm_label = all_junctions[junction_options.index(junction_to_remove)]
+                cities_config[rm_city]["junctions"] = [
+                    j for j in cities_config[rm_city]["junctions"] if j[0] != rm_label
+                ]
+                traffic_api.save_cities(cities_config)
+                st.cache_data.clear()
+                st.success(f"Removed '{rm_label}' from {rm_city}. Past readings are kept — only future collection stops.")
+                st.rerun()
 
     st.caption("Or edit coordinates directly (add/remove rows with the table's own controls):")
 
