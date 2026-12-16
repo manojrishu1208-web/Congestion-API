@@ -1,6 +1,6 @@
 <svg width="680" height="500" viewBox="0 0 680 500" xmlns="http://www.w3.org/2000/svg" role="img">
 <title>Automated data collection workflow</title>
-<desc>cron-job.org pings every 5 minutes, triggering a GitHub Actions workflow that fetches traffic data from Google and TomTom, then commits the results back to GitHub. The cycle repeats automatically.</desc>
+<desc>cron-job.org pings every 5 minutes, triggering a GitHub Actions workflow that fetches traffic data from the Google Maps API (routes directly; junctions as a short segment straddling each point), then commits the results back to GitHub. The cycle repeats automatically.</desc>
 <defs>
   <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
     <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -26,7 +26,7 @@
 <g>
   <rect x="210" y="272" width="260" height="56" rx="8" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
   <text x="340" y="290" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" font-size="14" font-weight="500" fill="#04342C">Fetch traffic data</text>
-  <text x="340" y="308" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" font-size="12" fill="#085041">Google + TomTom APIs</text>
+  <text x="340" y="308" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" font-size="12" fill="#085041">Google Maps API</text>
 </g>
 <line x1="340" y1="328" x2="340" y2="388" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arrow)"/>
 

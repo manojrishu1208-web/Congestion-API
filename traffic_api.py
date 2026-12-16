@@ -13,11 +13,11 @@ DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
 PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
 ROUTES_CONFIG_FILE = "routes_config.json"
 
-# TomTom is used only for single-point junctions — Google's Distance Matrix
-# can't measure congestion at one point, only travel time between two.
-TOMTOM_API_KEY_ENV = "TOMTOM_API_KEY"
-TOMTOM_API_KEY_FILE = "tomtom_api_key.txt"
-TOMTOM_FLOW_URL = "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json"
+# A junction has no "travel time" of its own, so Google's Distance Matrix
+# (which needs an origin and a destination) measures a short segment
+# straddling it instead — two points this far apart (degrees latitude;
+# ~0.0009 is about 100m), centered on the junction.
+JUNCTION_STRADDLE_OFFSET_DEG = 0.0009
 
 # Seed data the first time routes_config.json doesn't exist yet. After that,
 # the JSON file is the source of truth — edit it directly, or through the
@@ -76,22 +76,11 @@ def get_api_key():
     )
 
 
-def get_tomtom_api_key():
-    """Like get_api_key, but for TomTom (used only for junctions) and raises
-    instead of exiting, so a missing key fails just that one junction, not
-    the whole collector run."""
-    key = os.environ.get(TOMTOM_API_KEY_ENV)
-    if key:
-        return key
-    if os.path.isfile(TOMTOM_API_KEY_FILE):
-        with open(TOMTOM_API_KEY_FILE, "r", encoding="utf-8") as f:
-            key = f.read().strip()
-        if key:
-            return key
-    raise RuntimeError(
-        f"No TomTom API key found. Set ${TOMTOM_API_KEY_ENV} or create '{TOMTOM_API_KEY_FILE}' "
-        "with a free key from https://developer.tomtom.com/"
-    )
+def straddle_point(point, offset_deg=JUNCTION_STRADDLE_OFFSET_DEG):
+    """Two points straddling a junction (north/south of it), for measuring its
+    congestion as a short Google route rather than a single point."""
+    lat, lon = point
+    return [lat - offset_deg, lon], [lat + offset_deg, lon]
 
 
 # Fixed categorical order (never cycled) — reused by the CLI charts and the dashboard.
@@ -135,34 +124,6 @@ def search_places(query, api_key, max_results=5):
     ]
 
 
-def fetch_junction_flow(point, tomtom_key):
-    """Current congestion at a single point (a junction), via TomTom's Flow
-    Segment Data API — the only piece of this project that isn't Google, since
-    Google has no single-point congestion measure. Returns the same shape as
-    fetch_route_traffic so the collector can treat routes and junctions alike."""
-    resp = requests.get(
-        TOMTOM_FLOW_URL,
-        params={"point": f"{point[0]},{point[1]}", "unit": "KMPH", "key": tomtom_key},
-        timeout=10,
-    )
-    resp.raise_for_status()
-    payload = resp.json()
-    if "flowSegmentData" not in payload:
-        raise RuntimeError(f"TomTom error: {payload.get('error', payload)}")
-
-    data = payload["flowSegmentData"]
-    duration = data["freeFlowTravelTime"]  # seconds, no traffic
-    duration_in_traffic = data["currentTravelTime"]  # seconds, current traffic
-    congestion_ratio = (duration_in_traffic / duration - 1) if duration else None
-
-    return {
-        "duration_s": duration,
-        "duration_in_traffic_s": duration_in_traffic,
-        "distance_m": None,
-        "congestion_ratio": congestion_ratio,
-    }
-
-
 def fetch_route_traffic(origin, dest, api_key):
     resp = requests.get(
         DISTANCE_MATRIX_URL,
@@ -184,7 +145,11 @@ def fetch_route_traffic(origin, dest, api_key):
     if element.get("status") != "OK":
         raise RuntimeError(f"Element status {element.get('status')}")
 
-    duration = element["duration"]["value"]  # seconds, no traffic
+    # "duration" is Google's typical-conditions estimate for this road, not a literal
+    # zero-traffic floor — so congestion_ratio can go negative (lighter than typical),
+    # not just positive (heavier than typical). Confirmed in practice: it swings from
+    # ~-25% at 2am to ~+20% at 6pm on long-standing routes, a sensible daily cycle.
+    duration = element["duration"]["value"]  # seconds, typical conditions
     duration_in_traffic = element["duration_in_traffic"]["value"]  # seconds, current traffic
     distance_m = element["distance"]["value"]
     congestion_ratio = (duration_in_traffic / duration - 1) if duration else None

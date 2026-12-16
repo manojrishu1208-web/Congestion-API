@@ -6,8 +6,8 @@ Run with:
 
 Opens in your browser automatically. Reads traffic_data.db, which the
 collector (traffic_congestion.py / the scheduled GitHub Action) fills in
-over time. The "Manage" sections need API keys (Google for routes, TomTom
-for junctions) — they read the same keys as the collector.
+over time. The "Manage" sections need a Google Maps API key (routes and
+junctions alike) — they read the same key as the collector.
 """
 
 import os
@@ -80,11 +80,12 @@ def fetch_and_insert_route(city, label, origin, dest):
     return True
 
 
-def fetch_and_insert_junction(city, label, point):
-    """Best-effort immediate reading for a newly added junction."""
+def fetch_and_insert_junction(city, label, point_a, point_b):
+    """Best-effort immediate reading for a newly added junction (measured as a
+    short Google route straddling it)."""
     try:
-        tomtom_key = traffic_api.get_tomtom_api_key()
-        r = traffic_api.fetch_junction_flow(point, tomtom_key)
+        api_key = traffic_api.get_api_key()
+        r = traffic_api.fetch_route_traffic(point_a, point_b, api_key)
     except (requests.RequestException, RuntimeError, SystemExit):
         return False
     conn = db.get_connection()
@@ -467,7 +468,8 @@ def render_manage_routes(cities_config):
 def render_manage_junctions(cities_config):
     st.subheader("Manage junctions", icon=":material/edit_road:")
     st.caption(
-        "Add or remove the single-point junctions the collector checks (via TomTom). "
+        "Add or remove junctions. Each is measured as a short Google-traffic segment "
+        "straddling the point (Google has no single-point congestion measure). "
         "Save here, then push to GitHub so the cloud collector picks up the change too."
     )
 
@@ -507,14 +509,14 @@ def render_manage_junctions(cities_config):
             jn_choice = st.selectbox("Match", jn_options, key="junction_choice")
             if st.button("Add this junction", icon=":material/add:", type="primary", key="add_junction_btn"):
                 jn_pick = jn_candidates["results"][jn_options.index(jn_choice)]
-                jn_pt = [jn_pick["lat"], jn_pick["lng"]]
+                jn_pt_a, jn_pt_b = traffic_api.straddle_point([jn_pick["lat"], jn_pick["lng"]])
                 cities_config.setdefault(jn_candidates["city"], {"routes": [], "junctions": []})
                 cities_config[jn_candidates["city"]].setdefault("junctions", [])
-                cities_config[jn_candidates["city"]]["junctions"].append([jn_candidates["label"], jn_pt])
+                cities_config[jn_candidates["city"]]["junctions"].append([jn_candidates["label"], jn_pt_a, jn_pt_b])
                 traffic_api.save_cities(cities_config)
                 st.session_state.pop("junction_candidates", None)
                 st.cache_data.clear()
-                if fetch_and_insert_junction(jn_candidates["city"], jn_candidates["label"], jn_pt):
+                if fetch_and_insert_junction(jn_candidates["city"], jn_candidates["label"], jn_pt_a, jn_pt_b):
                     st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']} — first reading collected.")
                 else:
                     st.success(f"Added '{jn_candidates['label']}' in {jn_candidates['city']}.")
@@ -528,7 +530,7 @@ def render_manage_junctions(cities_config):
 
     with st.expander("Remove a junction", icon=":material/delete:"):
         all_junctions = [
-            (city, label) for city, cfg in cities_config.items() for label, _ in cfg.get("junctions", [])
+            (city, label) for city, cfg in cities_config.items() for label, _, _ in cfg.get("junctions", [])
         ]
         if not all_junctions:
             st.caption("No junctions to remove.")
@@ -548,11 +550,21 @@ def render_manage_junctions(cities_config):
     st.caption("Or edit coordinates directly (add/remove rows with the table's own controls):")
 
     junction_records = [
-        {"city": city, "junction": label, "lat": point[0], "lon": point[1]}
+        {
+            "city": city,
+            "junction": label,
+            "pt_a_lat": pt_a[0],
+            "pt_a_lon": pt_a[1],
+            "pt_b_lat": pt_b[0],
+            "pt_b_lon": pt_b[1],
+        }
         for city, cfg in cities_config.items()
-        for label, point in cfg.get("junctions", [])
+        for label, pt_a, pt_b in cfg.get("junctions", [])
     ]
-    junctions_df = pd.DataFrame(junction_records, columns=["city", "junction", "lat", "lon"])
+    junctions_df = pd.DataFrame(
+        junction_records,
+        columns=["city", "junction", "pt_a_lat", "pt_a_lon", "pt_b_lat", "pt_b_lon"],
+    )
 
     edited_junctions = st.data_editor(
         junctions_df,
@@ -562,28 +574,31 @@ def render_manage_junctions(cities_config):
         column_config={
             "city": st.column_config.TextColumn("City"),
             "junction": st.column_config.TextColumn("Junction"),
-            "lat": st.column_config.NumberColumn("Latitude", format="%.4f"),
-            "lon": st.column_config.NumberColumn("Longitude", format="%.4f"),
+            "pt_a_lat": st.column_config.NumberColumn("Point A lat", format="%.4f"),
+            "pt_a_lon": st.column_config.NumberColumn("Point A lon", format="%.4f"),
+            "pt_b_lat": st.column_config.NumberColumn("Point B lat", format="%.4f"),
+            "pt_b_lon": st.column_config.NumberColumn("Point B lon", format="%.4f"),
         },
-        alt="Editable table of monitored junctions and their coordinates",
+        alt="Editable table of monitored junctions and the two points straddling each one",
     )
 
     if st.button("Save junctions", icon=":material/save:", type="primary", key="save_junctions"):
-        existing = {(city, label) for city, cfg in cities_config.items() for label, _ in cfg.get("junctions", [])}
+        existing = {(city, label) for city, cfg in cities_config.items() for label, _, _ in cfg.get("junctions", [])}
         new_cities = {city: {"routes": cfg.get("routes", []), "junctions": []} for city, cfg in cities_config.items()}
         newly_added = []
         for _, row in edited_junctions.iterrows():
             if not row["city"] or not row["junction"]:
                 continue
-            point = [row["lat"], row["lon"]]
+            pt_a = [row["pt_a_lat"], row["pt_a_lon"]]
+            pt_b = [row["pt_b_lat"], row["pt_b_lon"]]
             new_cities.setdefault(row["city"], {"routes": [], "junctions": []})
-            new_cities[row["city"]]["junctions"].append([row["junction"], point])
+            new_cities[row["city"]]["junctions"].append([row["junction"], pt_a, pt_b])
             if (row["city"], row["junction"]) not in existing:
-                newly_added.append((row["city"], row["junction"], point))
+                newly_added.append((row["city"], row["junction"], pt_a, pt_b))
         traffic_api.save_cities(new_cities)
         st.cache_data.clear()
-        for city, label, point in newly_added:
-            fetch_and_insert_junction(city, label, point)
+        for city, label, pt_a, pt_b in newly_added:
+            fetch_and_insert_junction(city, label, pt_a, pt_b)
         st.success(f"Saved junctions to routes_config.json ({len(newly_added)} new reading(s) collected).")
         st.rerun()
 

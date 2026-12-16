@@ -9,8 +9,13 @@ that same database.
 
     congestion_ratio = duration_in_traffic / duration - 1
 
-    0%   -> free-flowing
-    50%  -> trip takes 1.5x as long as with no traffic
+    "duration" is Google's typical-conditions estimate, not a literal zero-traffic
+    floor, so this can go negative when traffic is currently lighter than typical
+    (e.g. late at night) as well as positive when it's heavier (e.g. evening peak):
+
+    0%    -> right at Google's typical estimate for this road
+    +50%  -> trip takes 1.5x as long as typical (heavier than usual)
+    -25%  -> trip takes 3/4 as long as typical (lighter than usual)
 
 Setup:
     1. In Google Cloud Console, enable the "Distance Matrix API" and billing,
@@ -50,10 +55,8 @@ import requests
 import db
 from traffic_api import (
     assign_colors,
-    fetch_junction_flow,
     fetch_route_traffic,
     get_api_key,
-    get_tomtom_api_key,
     load_cities,
 )
 
@@ -62,7 +65,6 @@ def run_snapshot(api_key):
     timestamp = datetime.now(timezone.utc).isoformat()
     cities = load_cities()
     rows = []
-    tomtom_key = None  # fetched lazily, only if a junction is actually configured
     for city, cfg in cities.items():
         for label, origin, dest in cfg.get("routes", []):
             try:
@@ -83,11 +85,9 @@ def run_snapshot(api_key):
                 }
             )
 
-        for label, point in cfg.get("junctions", []):
+        for label, point_a, point_b in cfg.get("junctions", []):
             try:
-                if tomtom_key is None:
-                    tomtom_key = get_tomtom_api_key()
-                r = fetch_junction_flow(point, tomtom_key)
+                r = fetch_route_traffic(point_a, point_b, api_key)
             except (requests.RequestException, RuntimeError) as e:
                 print(f"  [warn] {city} / {label} (junction): request failed ({e})")
                 continue
@@ -119,7 +119,7 @@ def run_snapshot(api_key):
 
 
 def print_table(rows):
-    print(f"\n{'City':<8} {'Route':<34} {'No-traffic':>11} {'With traffic':>13} {'Congestion':>11}")
+    print(f"\n{'City':<8} {'Route':<34} {'Typical':>11} {'With traffic':>13} {'Congestion':>11}")
     for r in rows:
         pct = f"{r['congestion_ratio'] * 100:.0f}%" if r["congestion_ratio"] is not None else "n/a"
         print(
