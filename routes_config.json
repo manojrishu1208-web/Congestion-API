@@ -55,6 +55,105 @@
           21.1855,
           72.7731
         ]
+      ],
+      [
+        "Ring Road (Inner) (Lal Darwaja/Majura Gate - Udhna Darwaza)",
+        [
+          21.195,
+          72.828
+        ],
+        [
+          21.183038,
+          72.829366
+        ]
+      ],
+      [
+        "Outer Ring Road Phase 1 (Gadhpur Rd/Kamrej Rd - Mota Varachha)",
+        [
+          21.24,
+          72.86
+        ],
+        [
+          21.245,
+          72.87
+        ]
+      ],
+      [
+        "Greenfield / 2nd Ring Road (Gothan - Sachin)",
+        [
+          21.05,
+          72.8
+        ],
+        [
+          21.085,
+          72.87
+        ]
+      ],
+      [
+        "Varachha-Kamrej Corridor (Shyamdham Temple - Kamrej)",
+        [
+          21.22,
+          72.85
+        ],
+        [
+          21.265,
+          72.855
+        ]
+      ],
+      [
+        "Hazira Road / RTO Road Corridor (SVNIT Circle - Hazira)",
+        [
+          21.17,
+          72.792
+        ],
+        [
+          21.115,
+          72.645
+        ]
+      ],
+      [
+        "Airport Road-Dumas Sea Face (Airport - Kuwada Jn)",
+        [
+          21.114,
+          72.742
+        ],
+        [
+          21.085,
+          72.705
+        ]
+      ],
+      [
+        "Bharuch-Surat NH-48 Corridor (Ankleshwar - Surat)",
+        [
+          21.6269,
+          72.995
+        ],
+        [
+          21.17024,
+          72.831062
+        ]
+      ],
+      [
+        "Varachha Road-Railway Station Corridor (Garnala - Station)",
+        [
+          21.205,
+          72.835
+        ],
+        [
+          21.17024,
+          72.831062
+        ]
+      ],
+      [
+        "Ashvini Kumar-Valluabhacharya Road (Ashvini Kumar - Kapodra Jn)",
+        [
+          21.208,
+          72.84
+        ],
+        [
+          21.21,
+          72.845
+        ]
       ]
     ],
     "junctions": [
@@ -98,6 +197,111 @@
         [
           21.1644281,
           72.7796502
+        ]
+      ],
+      [
+        "SVNIT Circle",
+        [
+          21.17,
+          72.792
+        ]
+      ],
+      [
+        "Hirabag Junction",
+        [
+          21.2147,
+          72.8822
+        ]
+      ],
+      [
+        "Nilgiri Circle-Sanjaynagar Circle Jn",
+        [
+          21.155,
+          72.85
+        ]
+      ],
+      [
+        "Seemada-Sarthana Flyover",
+        [
+          21.22,
+          72.87
+        ]
+      ],
+      [
+        "Udhna Railway Yard Overbridge Site",
+        [
+          21.1577,
+          72.8435
+        ]
+      ],
+      [
+        "B.R. Circle (Surat Station)",
+        [
+          21.205,
+          72.832
+        ]
+      ],
+      [
+        "Gujarat Gas Circle (Sardar Bridge)",
+        [
+          21.195,
+          72.825
+        ]
+      ],
+      [
+        "Bhagal Char Rasta",
+        [
+          21.19,
+          72.83
+        ]
+      ],
+      [
+        "Sitanagar Junction",
+        [
+          21.175,
+          72.845
+        ]
+      ],
+      [
+        "Anjana Boot Bhavani Junction",
+        [
+          21.19,
+          72.86
+        ]
+      ],
+      [
+        "LH Road Junction",
+        [
+          21.2,
+          72.85
+        ]
+      ],
+      [
+        "Amroli Char Rasta",
+        [
+          21.225,
+          72.845
+        ]
+      ],
+      [
+        "Mandarwaja Ring Road Overbridge",
+        [
+          21.198,
+          72.835
+        ]
+      ],
+      [
+        "Kapodra Junction",
+        [
+          21.21,
+          72.845
+        ]
+      ],
+      [
+        "Sabras Garnala / Khand Bazar Garnala",
+        [
+          21.202,
+          72.833
         ]
       ]
     ]
