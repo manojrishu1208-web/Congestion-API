@@ -34,4 +34,13 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add traffic_data.db
           git diff --quiet --cached || git commit -m "Traffic snapshot $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          git push
+          # The Gwalior-Etawah collector runs on the same ~5-minute cadence and
+          # also pushes to main, so a plain "git push" here can lose a race
+          # (rejected as non-fast-forward) if the other one lands first.
+          # Retry with a rebase in between to pick up and replay past it.
+          for i in 1 2 3 4 5; do
+            git push && break
+            echo "Push rejected (attempt $i) — rebasing onto latest main and retrying."
+            git pull --rebase --autostash origin main
+            sleep 3
+          done
